@@ -31,6 +31,16 @@ test(':: と 0.0.0.0 の組で、IPv4 と IPv6 の両方から繋がる', async 
 	}
 });
 
+test(':: は IPv6 専用で、IPv4 は受けない', async () => {
+	const port = await freePort();
+	const servers = await startListening(ok, port, ['::']);
+	try {
+		await assert.rejects(fetch(`http://127.0.0.1:${port}/`));
+	} finally {
+		await closeListening(servers);
+	}
+});
+
 test('同じ組で二重に起動すると EADDRINUSE で失敗する', async () => {
 	const port = await freePort();
 	const servers = await startListening(ok, port, ['::', '0.0.0.0']);

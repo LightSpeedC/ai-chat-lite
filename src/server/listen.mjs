@@ -13,7 +13,8 @@ import { PORT, HOSTS } from './config.mjs';
  * **同じ http.Server のまま受け口を差し替える。** 別のサーバーを立てて
  * 差し替えると、閉じてから開くまでの間にポートが空く瞬間ができる。
  *
- * localhost は ::1 と 127.0.0.1 の両方を指すため、両方で listen する。
+ * localhost は IPv6 (::1) と IPv4 (127.0.0.1) の両方を指すため、両方で listen する。
+ * 本番は :: と 0.0.0.0、テスト用は ::1 と 127.0.0.1 の組 (config.mjs の HOSTS)。
  * 片方だけに bind すると、もう一方から来た接続が拒否される。
  */
 export async function startListening(handler, port = PORT, hosts = HOSTS) {
