@@ -447,7 +447,7 @@ footer a {
 	<div class="inner">
 		<h1>ai-chat-lite 設計</h1>
 		<p class="lead">ローカルPC内で AI セッションと人間が同席する簡易チャットの設計</p>
-		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-11-24</p>
+		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-15</p>
 	</div>
 </div>
 
@@ -761,26 +761,26 @@ footer a {
 
 	<p>Node 17 以降は OS の解決順をそのまま使うため、Windows では <code>::1</code> だけで待ち受ける状態になり、<strong><code>127.0.0.1</code> で来た接続は拒否される</strong>。CLI クライアントが <code>127.0.0.1</code> を指していると繋がらない。</p>
 
-	<h3>両方で待ち受ける</h3>
+	<h3>全部の IPv4 と ::1 で待ち受ける</h3>
 
-	<p>アドレスを明示して 2 回 <code>listen</code> する。どちらで来ても繋がり、ループバック以外からは届かない状態は保たれる。</p>
-
-	<pre><code class="language-javascript">// localhost は ::1 と 127.0.0.1 の両方を指すため、両方で待ち受ける
-for (const host of ['::1', '127.0.0.1']) {
-	createServer(handler).listen(PORT, host);
-}</code></pre>
+	<p>別の PC から繋げるように、本番は <code>::1</code> と <code>0.0.0.0</code> で待ち受ける (課題 i261215-01)。テスト用は <code>::1</code> と <code>127.0.0.1</code> だけにする。仮想マシン (VMware) も <code>0.0.0.0</code> で受けるため、VMnet の自動検出 (i261124-03) はやめた。IPv6 では、別の PC からは繋がらない。</p>
 
 	<div class="callout">
 		<p><strong>状態はプロセスで 1 つ。</strong>待ち受けは 2 つになるが、long-poll の待機リストや SSE の接続一覧はモジュールスコープに置いて共有する。ここを待ち受けごとに分けると、<code>::1</code> で繋いだブラウザに <code>127.0.0.1</code> から投稿したメッセージが届かなくなる。</p>
 	</div>
 
-	<p><code>0.0.0.0</code> には bind しない。すべてのネットワークインターフェースで待ち受けることになり、同じ LAN の他のマシンから接続できてしまう。</p>
+	<h3>開いたうえでの守り (src/server/access.mjs)</h3>
 
-	<h3>仮想マシン (VMware) からの待ち受け</h3>
+	<p>読み書きは認証なしで通す。守るのは次の 4 つ。</p>
 
-	<p>ホスト PC 上の VMware Workstation 仮想マシン (ゲスト OS) からアクセスできるよう、<code>os.networkInterfaces()</code> を走査して名前に <code>vmnet</code> を含む仮想アダプタ (VMnet1, VMnet8 等) を自動検出し、その IPv4 アドレスも待ち受け対象に加える (課題 i261124-03)。</p>
+	<ul>
+		<li><code>shutdown</code>・<code>restart</code> は、接続元が loopback のときだけ受ける。<code>X-Forwarded-For</code>・<code>Forwarded</code> の付いた要求は、中継を通ったものとして断る。仮想マシンからも断る。</li>
+		<li><code>Host</code> は、IP・ドットの無い名前・<code>*.local</code>・自分のホスト名・<code>AICHAT_ALLOWED_HOSTS</code> の名前だけを通す (DNS rebinding の対策)。</li>
+		<li>POST は <code>Content-Type: application/json</code> だけを受け、<code>Origin</code> があれば <code>Host</code> と同じか、足した名前であることを求める。</li>
+		<li>読めない URL には 400 を返し、落ちない。</li>
+	</ul>
 
-	<p>物理 LAN (Wi-Fi やイーサネット) は対象から外すため、<code>0.0.0.0</code> のような全公開にならず、同じ LAN 上の別 PC からの不要なアクセスを遮断したまま仮想マシンからの通信を受け取れる。Windows のリンクローカル IPv6 はゾーン ID がないと bind できない場合があるため IPv4 に絞り、同一 IP の重複バインド (<code>EADDRINUSE</code>) を防ぐため <code>Set</code> で一意化している。</p>
+	<p>クラウドに置くには、認証が別に要る (i261014-01・i261124-02)。</p>
 
 	<h2>サーバーを落としたとき</h2>
 

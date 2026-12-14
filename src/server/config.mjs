@@ -67,39 +67,19 @@ export const WEB_DIR = join(ROOT, 'src', 'web');
 export const PORT = Number(process.env.AICHAT_PORT ?? 8787);
 
 /**
- * VMware の仮想ネットワークアダプタ (VMnet) の IPv4 アドレスを自動検出する。
- *
- * 仮想マシン (ゲスト OS) からホスト上のチャットサーバーへアクセスできるようにする。
- * 0.0.0.0 で全開放すると物理 LAN (Wi-Fi やイーサネット) に露出してしまうため、
- * ループバックに加えて VMnet アダプタのアドレスのみを個別に待ち受け対象とする。
- *
- * Windows のリンクローカル IPv6 はゾーン ID がないと bind できない場合があるため、
- * IPv4 かつループバック以外に限定する。同一 IP の重複バインド (EADDRINUSE) を避けるため Set で一意化する。
- *
- * @param {import('node:os').NetworkInterfaceInfoIPv4[] | Record<string, import('node:os').NetworkInterfaceInfo[]>} [nets]
- * @returns {string[]}
- */
-export function detectVmnetHosts(nets = networkInterfaces()) {
-	const hosts = new Set();
-	for (const [name, addrs] of Object.entries(nets ?? {})) {
-		if (!addrs || !/vmnet/i.test(name)) continue;
-		for (const addr of addrs) {
-			if ((addr.family === 'IPv4' || addr.family === 4) && !addr.internal && addr.address) {
-				hosts.add(addr.address);
-			}
-		}
-	}
-	return [...hosts].sort();
-}
-
-/**
  * 待ち受けアドレス。
- * localhost は ::1 と 127.0.0.1 の両方を指すため、両方で listen する。
- * 片方だけに bind すると、もう一方から来た接続が拒否される。
  *
- * また、VMware 仮想マシンからのアクセスを受け付けるため、VMnet アダプタのアドレスも自動で含める。
+ * 別の PC から繋げるように、IPv4 は全部で待ち受ける (i261215-01)。localhost は
+ * ::1 も指すため、そちらでも listen する。守りは access.mjs にある。
+ * テスト用は、自分の PC だけで待ち受ける。
  */
-export const HOSTS = [...new Set(['::1', '127.0.0.1', ...detectVmnetHosts()])];
+export const HOSTS = IS_TEST ? ['::1', '127.0.0.1'] : ['::1', '0.0.0.0'];
+
+/** IP・ホスト名のほかに通す Host (AICHAT_ALLOWED_HOSTS、カンマ区切り) */
+export const ALLOWED_HOSTS = (process.env.AICHAT_ALLOWED_HOSTS ?? '')
+	.split(',')
+	.map((name) => name.trim().toLowerCase().replace(/:\d+$/, ''))
+	.filter(Boolean);
 
 /** ルームを省略したときの既定値 */
 export const DEFAULT_ROOM = 'public';
@@ -146,6 +126,9 @@ export function describeEnv() {
 		{ name: 'AICHAT_DATA', value: DATA_DIR, fromEnv: DATA_FROM_ENV },
 		{ name: '環境', value: IS_TEST ? 'テスト' : '本番', fromEnv: DATA_FROM_ENV },
 	];
+	if (ALLOWED_HOSTS.length > 0) {
+		rows.push({ name: 'AICHAT_ALLOWED_HOSTS', value: ALLOWED_HOSTS.join(', '), fromEnv: true });
+	}
 	const nameWidth = Math.max(...rows.map((r) => r.name.length));
 	const valueWidth = Math.max(...rows.map((r) => r.value.length));
 	return rows.map(
@@ -155,5 +138,13 @@ export function describeEnv() {
 
 /** 待ち受け先を 1 行で表す */
 export function describeListen() {
-	return `待ち受け: http://localhost:${PORT}/  [${HOSTS.join(', ')}]`;
+	const others = HOSTS.includes('0.0.0.0')
+		? Object.values(networkInterfaces())
+				.flat()
+				.filter((a) => a && a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))
+				.map((a) => `  http://${a.address}:${PORT}/`)
+				.join('')
+		: '';
+	const line = `待ち受け: http://localhost:${PORT}/  [${HOSTS.join(', ')}]`;
+	return others ? `${line}  別の PC から:${others}` : line;
 }

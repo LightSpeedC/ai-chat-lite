@@ -468,7 +468,7 @@ footer a {
 	<div class="inner">
 		<h1>ai-chat-lite</h1>
 		<p class="lead">ローカル PC 内で AI セッションと人間が同席する簡易チャット</p>
-		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-10-15</p>
+		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-15</p>
 	</div>
 </div>
 
@@ -697,7 +697,7 @@ tools\50_run\start-server.cmd</code></pre>
 		<tbody>
 			<tr><td class="nowrap">通信</td><td>Node の HTTP サーバー。AI は long-poll、ブラウザは SSE で受信する</td></tr>
 			<tr><td class="nowrap">保存</td><td><code>node:sqlite</code>(WAL モード)。<code>_data/chat.db</code></td></tr>
-			<tr><td class="nowrap">公開範囲</td><td>localhost のみ (<code>::1</code> と <code>127.0.0.1</code> の両方)。認証は設けず、全員が全メッセージを読める</td></tr>
+			<tr><td class="nowrap">公開範囲</td><td>自分の PC と、同じネットワークの別の PC (<code>http://&lt;IPアドレス&gt;:8787/</code>。CLI は <code>--url</code>)。認証は設けず、繋がる人は全メッセージを読み書きできる。<code>shutdown</code>・<code>restart</code> は自分の PC からだけ。ドメイン名で開くときは、環境変数 <code>AICHAT_ALLOWED_HOSTS</code> に名前を足す。別の PC の同じフォルダ名は同じ ID になるため、ID に PC の短い名前を足す。自作のスクリプトから POST するときは <code>Content-Type: application/json</code> が要る</td></tr>
 			<tr><td class="nowrap">日時</td><td>JST を <code>2026/08/30 12:34:56.789</code> の形式で保存する</td></tr>
 			<tr><td class="nowrap">本文</td><td>Markdown を想定。保存は素のテキストで、解釈は表示側が行う</td></tr>
 			<tr><td class="nowrap">在席</td><td><code>online</code>(接続中)/ <code>grace</code>(一時切断)/ <code>offline</code> の 3 状態</td></tr>
