@@ -11,7 +11,7 @@ import { prepareTestDb } from './helpers/prepare-db.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 process.env.AICHAT_NO_EXIT = '1';
-process.env.AICHAT_ALLOWED_HOSTS = 'chat.example.com, Other.example.org';
+process.env.AICHAT_ALLOWED_HOSTS = 'chat.example.com, Other.example.org:8787';
 await prepareTestDb(join(here, '..', 'tmp', '_data', 'unit-access'));
 
 const { isLocalRequest, isAllowedHost, checkBrowserRequest } = await import('../src/server/access.mjs');
@@ -74,6 +74,7 @@ test('自分の PC と見なすのは loopback だけ', () => {
 test('中継を通った要求は、自分の PC と見なさない', () => {
 	assert.equal(isLocalRequest(fake('127.0.0.1', { 'x-forwarded-for': '192.0.2.10' })), false);
 	assert.equal(isLocalRequest(fake('::1', { forwarded: 'for=192.0.2.10' })), false);
+	assert.equal(isLocalRequest(fake('127.0.0.1', { 'x-real-ip': '192.0.2.10' })), false);
 });
 
 test('通す Host', () => {

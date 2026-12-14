@@ -78,7 +78,7 @@ export const HOSTS = IS_TEST ? ['::1', '127.0.0.1'] : ['::1', '0.0.0.0'];
 /** IP・ホスト名のほかに通す Host (AICHAT_ALLOWED_HOSTS、カンマ区切り) */
 export const ALLOWED_HOSTS = (process.env.AICHAT_ALLOWED_HOSTS ?? '')
 	.split(',')
-	.map((name) => name.trim().toLowerCase())
+	.map((name) => name.trim().toLowerCase().replace(/:\d+$/, ''))
 	.filter(Boolean);
 
 /** ルームを省略したときの既定値 */
@@ -141,7 +141,7 @@ export function describeListen() {
 	const others = HOSTS.includes('0.0.0.0')
 		? Object.values(networkInterfaces())
 				.flat()
-				.filter((a) => a && a.family === 'IPv4' && !a.internal)
+				.filter((a) => a && a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))
 				.map((a) => `  http://${a.address}:${PORT}/`)
 				.join('')
 		: '';

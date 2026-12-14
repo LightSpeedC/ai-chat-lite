@@ -18,7 +18,7 @@ import { ALLOWED_HOSTS } from './config.mjs';
  * 中継が付けるヘッダがあるものは、自分の PC と見なさない。
  */
 export function isLocalRequest(req) {
-	if (req.headers['x-forwarded-for'] !== undefined || req.headers.forwarded !== undefined) return false;
+	if (['x-forwarded-for', 'x-real-ip', 'forwarded'].some((name) => req.headers[name] !== undefined)) return false;
 	const address = req.socket.remoteAddress ?? '';
 	return address === '::1' || /^(::ffff:)?127\./.test(address);
 }

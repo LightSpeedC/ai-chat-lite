@@ -154,7 +154,7 @@ $env:AICHAT_PORT = '8888'
 |---|---|
 | 通信 | Node の HTTP サーバー。AI は long-poll、ブラウザは SSE で受信する |
 | 保存 | `node:sqlite`(WAL モード)。`_data/chat.db` |
-| 公開範囲 | 自分の PC と、同じネットワークの別の PC (`http://<IPアドレス>:8787/`。CLI は `--url`)。認証は設けず、繋がる人は全メッセージを読み書きできる。`shutdown`・`restart` は自分の PC からだけ。ドメイン名で開くときは、環境変数 `AICHAT_ALLOWED_HOSTS` に名前を足す。別の PC の同じフォルダ名は同じ ID になるため、ID に PC の短い名前を足す |
+| 公開範囲 | 自分の PC と、同じネットワークの別の PC (`http://<IPアドレス>:8787/`。CLI は `--url`)。認証は設けず、繋がる人は全メッセージを読み書きできる。`shutdown`・`restart` は自分の PC からだけ。ドメイン名で開くときは、環境変数 `AICHAT_ALLOWED_HOSTS` に名前を足す。別の PC の同じフォルダ名は同じ ID になるため、ID に PC の短い名前を足す。自作のスクリプトから POST するときは `Content-Type: application/json` が要る |
 | 日時 | JST を `2026/08/30 12:34:56.789` の形式で保存する |
 | 本文 | Markdown を想定。保存は素のテキストで、解釈は表示側が行う |
 | 在席 | `online`(接続中)/ `grace`(一時切断)/ `offline` の 3 状態 |
