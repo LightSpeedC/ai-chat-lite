@@ -57,7 +57,7 @@ test('既定なら本番、差し替えたらテスト', async () => {
 
 test('本番は別の PC からも繋げ、テストは自分の PC だけで待ち受ける', async () => {
 	const prod = await loadConfig();
-	assert.deepEqual(prod.HOSTS, ['::1', '0.0.0.0']);
+	assert.deepEqual(prod.HOSTS, ['::', '0.0.0.0']);
 	const t = await loadConfig({ AICHAT_DATA: 'X:\\somewhere' });
 	assert.deepEqual(t.HOSTS, ['::1', '127.0.0.1']);
 });
@@ -87,6 +87,6 @@ test('起動ログに待ち受け先と実際の bind 先が出る', async () =>
 	const { describeListen } = await loadConfig();
 	const line = describeListen();
 	assert.ok(line.includes('http://localhost:8787/'), line);
-	assert.ok(line.includes('::1'), line);
+	assert.ok(line.includes('[::, '), line);
 	assert.ok(line.includes('0.0.0.0'), line);
 });

@@ -23,7 +23,8 @@ export async function startListening(handler, port = PORT, hosts = HOSTS) {
 				new Promise((resolve, reject) => {
 					const server = createServer(handler);
 					server.on('error', reject);
-					server.listen(port, host, () => resolve(server));
+					// :: は IPv6 専用にする。IPv4 は 0.0.0.0 の側が受ける
+					server.listen({ port, host, ipv6Only: host === '::' }, () => resolve(server));
 				})
 		)
 	);

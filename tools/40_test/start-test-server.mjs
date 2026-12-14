@@ -146,8 +146,16 @@ function canListen(port, host) {
 async function findPort() {
 	for (let i = 0; i < MAX_TRIES; i++) {
 		const port = FIRST_PORT - i;
-		// 本番は 0.0.0.0 で待ち受ける。片方だけ見ると空きと取り違える
-		if ((await canListen(port, '127.0.0.1')) && (await canListen(port, '0.0.0.0'))) return port;
+		// 本番は :: と 0.0.0.0 で待ち受ける。Windows では、全部と個別のアドレスを
+		// 別々に取れるため、4 つとも空いていないと空きと取り違える
+		let free = true;
+		for (const host of ['127.0.0.1', '0.0.0.0', '::1', '::']) {
+			if (!(await canListen(port, host))) {
+				free = false;
+				break;
+			}
+		}
+		if (free) return port;
 		console.log(`  ${port} は使われています`);
 	}
 	throw new Error(

@@ -69,11 +69,13 @@ export const PORT = Number(process.env.AICHAT_PORT ?? 8787);
 /**
  * 待ち受けアドレス。
  *
- * 別の PC から繋げるように、IPv4 は全部で待ち受ける (i261215-01)。localhost は
- * ::1 も指すため、そちらでも listen する。守りは access.mjs にある。
+ * 別の PC から繋げるように、IPv4 も IPv6 も全部で待ち受ける (i261215-01)。
+ * PC 名は IPv6 にも解決されるため、IPv4 だけだと CLI の接続が遅くなる。
+ * localhost の ::1 は :: に含まれる。守りは access.mjs にある。接続元は絞らないので、
+ * グローバル IPv6 を外から遮るのはルーターとファイアウォールの役目 (決定 54)。
  * テスト用は、自分の PC だけで待ち受ける。
  */
-export const HOSTS = IS_TEST ? ['::1', '127.0.0.1'] : ['::1', '0.0.0.0'];
+export const HOSTS = IS_TEST ? ['::1', '127.0.0.1'] : ['::', '0.0.0.0'];
 
 /** IP・ホスト名のほかに通す Host (AICHAT_ALLOWED_HOSTS、カンマ区切り) */
 export const ALLOWED_HOSTS = (process.env.AICHAT_ALLOWED_HOSTS ?? '')
