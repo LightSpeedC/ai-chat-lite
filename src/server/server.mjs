@@ -6,6 +6,7 @@ import {
 	MAX_ID_LENGTH, MAX_BODY_LENGTH, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT,
 	VERSION, STARTED_AT, IS_TEST, TEST_ACCESS_TOKEN,
 } from './config.mjs';
+import { isLocalRequest, checkBrowserRequest, parseUrl } from './access.mjs';
 import { log } from './log.mjs';
 import { nowJst, jstTodayMidnight, jstBefore } from './time.mjs';
 import {
@@ -922,6 +923,13 @@ async function handleExit(req, res) {
 	 * 経由には効かない。archive / restore / rename は同じ理由で先に POST 限定に
 	 * してあり、exit だけが例外として残っていた。
 	 */
+	// 別の PC には読み書きを許すが、止めるのは自分の PC からだけ (i261215-01)
+	if (!isLocalRequest(req)) {
+		log.warn(`別の PC からの終了の要求を断りました (接続元: ${req.socket.remoteAddress})`);
+		sendJson(res, 403, { error: 'shutdown・restart は、サーバーを動かしている PC から -p で実行してください' });
+		return;
+	}
+
 	const input = await readJsonBody(req);
 	// ID はログに入るので、他の口と同じ検査を通す
 	const who = optionalId(input.connector_id, 'connector_id') ?? '不明';
@@ -932,7 +940,7 @@ async function handleExit(req, res) {
 	}
 
 	const willRestart = code !== 0;
-	log.warn(`終了の要求を受け取りました (要求元: ${who} / 終了コード ${code})`);
+	log.warn(`終了の要求を受け取りました (要求元: ${who} / 終了コード ${code} / 接続元: ${req.socket.remoteAddress})`);
 
 	scheduleExit(res, code, {
 		exit_code: code,
@@ -1058,8 +1066,18 @@ function isAllowed(url, req) {
 }
 
 export async function handleRequest(req, res) {
-	const url = new URL(req.url, 'http://localhost');
+	const url = parseUrl(req);
+	if (!url) {
+		sendJson(res, 400, { error: 'URL を読めません' });
+		return;
+	}
 	const path = url.pathname;
+
+	const refused = checkBrowserRequest(req);
+	if (refused) {
+		sendJson(res, refused.status, { error: refused.error });
+		return;
+	}
 
 	// 画面 (HTML・CSS・JS)はアクセストークンなしで返す。開いた先でアクセストークンを受け取る
 	if (path.startsWith('/api/') && !isAllowed(url, req)) {

@@ -1,5 +1,6 @@
 import { VERSION, IS_TEST } from './config.mjs';
 import { sendJson, serveStatic } from './serve.mjs';
+import { parseUrl } from './access.mjs';
 
 /**
  * メンテナンス中の要求の受け口。
@@ -34,7 +35,11 @@ export function createMaintenanceHandler(info = {}) {
 	const since = info.since ?? '';
 
 	return async function handleMaintenance(req, res) {
-		const url = new URL(req.url, 'http://localhost');
+		const url = parseUrl(req);
+		if (!url) {
+			sendJson(res, 400, { error: 'URL を読めません' });
+			return;
+		}
 		const path = url.pathname;
 
 		/*

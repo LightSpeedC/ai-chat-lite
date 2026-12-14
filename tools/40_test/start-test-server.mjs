@@ -134,19 +134,20 @@ if (process.argv.includes('--stop')) {
 // --- 空いているポートを探す ---
 
 /** そのポートで listen できるかを確かめる。できたらすぐ閉じる */
-function canListen(port) {
+function canListen(port, host) {
 	return new Promise((done) => {
 		const probe = createServer();
 		probe.once('error', () => done(false));
 		probe.once('listening', () => probe.close(() => done(true)));
-		probe.listen(port, '127.0.0.1');
+		probe.listen(port, host);
 	});
 }
 
 async function findPort() {
 	for (let i = 0; i < MAX_TRIES; i++) {
 		const port = FIRST_PORT - i;
-		if (await canListen(port)) return port;
+		// 本番は 0.0.0.0 で待ち受ける。片方だけ見ると空きと取り違える
+		if ((await canListen(port, '127.0.0.1')) && (await canListen(port, '0.0.0.0'))) return port;
 		console.log(`  ${port} は使われています`);
 	}
 	throw new Error(
