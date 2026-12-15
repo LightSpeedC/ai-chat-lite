@@ -1135,7 +1135,7 @@ export async function handleRequest(req, res) {
 
 /**
  * 待ち受けを開始する。
- * localhost は ::1 と 127.0.0.1 の両方を指すため、両方で listen する。
+ * localhost は IPv6 と IPv4 の両方を指すため、IPv6 と IPv4 の 2 つで listen する。
  * 片方だけに bind すると、もう一方から来た接続が拒否される。
  */
 export async function startServers(port = PORT, hosts = HOSTS) {
