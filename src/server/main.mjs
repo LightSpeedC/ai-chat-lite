@@ -1,7 +1,10 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { describeEnv, describeListen, VERSION, DB_PATH, IS_TEST, TEST_ACCESS_TOKEN } from './config.mjs';
+import {
+	describeEnv, describeListen, VERSION, DB_PATH, IS_TEST, TEST_ACCESS_TOKEN, ADMIN_TOKENS_FILE, ADMIN_TOKEN_FILE,
+} from './config.mjs';
+import { createAdminTokens, bootstrapLocal, setAdminTokens } from './admin-tokens.mjs';
 import { log } from './log.mjs';
 import { waitUntilCleared, isUnderMaintenance, readMaintenanceInfo } from './maintenance.mjs';
 import { startListening, setHandler } from './listen.mjs';
@@ -54,6 +57,25 @@ const servers = await startListening(
 );
 log.info(`待ち受けを開始しました (${servers.length} 個のアドレス)`);
 if (underMaintenance) log.warn('メンテナンス中として応答します (API は 503)');
+
+/*
+ * 管理者トークンを用意する (i261124-02)。待ち受けが成功したあとに行う。
+ * 二重起動ではじかれた側が、admin.token を書かないため。
+ *
+ * 表が壊れていたり、置き場に書けなかったりしても、サーバーは止めない。止めると、
+ * WinSW が 10 秒おきに起動し直し、全プロジェクトの待受けが切れ続ける。
+ * 壊れた表は作り直さず、管理者の口 (shutdown・restart・admin) だけを使えない状態にして、
+ * ログに場所を出す。直すまでは、サービスの再起動 (管理者権限) で入れ替える。
+ */
+try {
+	const tokens = createAdminTokens(ADMIN_TOKENS_FILE);
+	const boot = bootstrapLocal(tokens, { env: process.env.AICHAT_ADMIN_TOKEN, tokenFile: ADMIN_TOKEN_FILE });
+	setAdminTokens(tokens);
+	const from = { env: '環境変数 AICHAT_ADMIN_TOKEN', file: 'admin.token', generated: 'admin.token (新しく作りました)' }[boot.source];
+	log.info(`管理者トークンを用意しました (local: ${from})`);
+} catch (err) {
+	log.error(`管理者トークンを用意できません。管理者の口 (shutdown・restart・admin) は使えません: ${err?.message ?? err}`);
+}
 
 const waited = await waitUntilCleared();
 

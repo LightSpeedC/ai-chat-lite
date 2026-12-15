@@ -281,6 +281,7 @@ pub fn announce_env(client: &Client) {
 	let quiet = Client {
 		base: client.base.clone(),
 		access_token: client.access_token.clone(),
+		admin_token: None,
 		retry_times: 0,
 		retry_interval_sec: client.retry_interval_sec,
 	};
@@ -1024,6 +1025,74 @@ pub fn exit_server(client: &Client, me: &str, exit_code: i64) -> Result<(), Call
 	} else if result.get("managed_by").map(|v| !v.is_null()).unwrap_or(false) {
 		println!("  もう一度動かすには: deploy\\node-ai-chat-lite-winsw.exe start");
 	}
+	Ok(())
+}
+
+/// 管理者トークンの発行・一覧・取り消し (i261124-02)。node 版の `cmdAdmin` と同じ出力。
+///
+/// 値は new のときだけ出る。AI エージェントが流すと会話の記録に残るので、
+/// `--out` でファイルに書き出せる (その場合、標準出力に値は出さない)。
+pub fn admin_token(client: &Client, action: &str, name: &str, remote: bool, out: Option<&str>) -> Result<(), CallError> {
+	let call = |fields: Vec<(String, Json)>| -> Result<Json, CallError> {
+		let body = Json::Obj(fields);
+		client.call("POST", "/api/admin/tokens", Some(&body.to_string()), None)
+	};
+	let act = |a: &str| ("action".to_string(), Json::Str(a.to_string()));
+	let named = |n: &str| ("name".to_string(), Json::Str(n.to_string()));
+
+	if action == "list" {
+		let result = call(vec![act("list")])?;
+		let empty: Vec<Json> = Vec::new();
+		let list = result.get("tokens").and_then(|v| v.as_arr()).unwrap_or(&empty);
+		for t in list {
+			let text = |k: &str| t.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+			let revoked = text("revoked");
+			let state = if revoked.is_empty() { "有効".to_string() } else { format!("取り消し済み ({})", revoked) };
+			let is_remote = t.get("remote").and_then(|v| v.as_bool()).unwrap_or(false);
+			let where_ = if is_remote { "別の PC から使える" } else { "同じ PC だけ" };
+			let last = text("last_used");
+			println!(
+				"{}  {}  {}  作成 {}  最後に使った {}",
+				text("name"),
+				where_,
+				state,
+				text("created"),
+				if last.is_empty() { "-".to_string() } else { last }
+			);
+		}
+		println!("{} 件 (値は出ません)", list.len());
+		return Ok(());
+	}
+
+	if action == "revoke" {
+		call(vec![act("revoke"), named(name)])?;
+		println!("{} を取り消しました。以降、その値は使えません", name);
+		return Ok(());
+	}
+
+	let made = call(vec![act("new"), named(name), ("remote".to_string(), Json::Bool(remote))])?;
+	let value = made.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+	let made_name = made.get("name").and_then(|v| v.as_str()).unwrap_or(name).to_string();
+	let where_ = if remote { "別の PC から使える" } else { "同じ PC だけ" };
+	if let Some(path) = out {
+		// 値は標準出力に出さない。すでにあるファイルは上書きしない
+		use std::io::Write;
+		let written = std::fs::OpenOptions::new()
+			.write(true)
+			.create_new(true)
+			.open(path)
+			.and_then(|mut f| f.write_all(format!("{}\n", value).as_bytes()));
+		if written.is_err() {
+			eprintln!("値を書き出せません: {}", path);
+			eprintln!("  発行は済んでいます。{} を取り消して、別のファイル名で発行し直してください", made_name);
+			std::process::exit(1);
+		}
+		println!("{} を発行しました ({})。値を書き出しました: {}", made_name, where_, path);
+		return Ok(());
+	}
+	println!("{} を発行しました ({})。値は今回だけ表示します:", made_name, where_);
+	println!("{}", value);
+	println!("  AI エージェントが流すと会話の記録に残ります。人が自分のターミナルで流すか、--out でファイルに書き出してください");
 	Ok(())
 }
 

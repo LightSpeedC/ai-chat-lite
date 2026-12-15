@@ -136,6 +136,9 @@ ai-chat-lite クライアント
   restart :<id>:                        落として起動し直させる (ソース修正の反映に使う)
   shutdown :<id>: --yes                 サーバーを落とす。--yes が無ければ落とさない。起動し直すには winsw の start が要る
       --yes                             サーバーを落とすことを承知した印。付けなければ落とさない
+  admin token new|list|revoke <名前>    管理者トークンを発行・一覧・取り消す。名乗る ID は要らない。値は発行のときだけ出る
+      --remote                          admin token new で、別の PC から使えるトークンにする。既定は同じ PC だけ
+      --out <path>                      admin token new で、値を標準出力でなくこのファイルに書く
 
 どのコマンドにも付けられるもの:
   --help  -h                            この使い方を出す。コマンドを付けなくても出る
@@ -143,6 +146,7 @@ ai-chat-lite クライアント
   --url <URL>  -u                       接続先。ホストごと変える (--port とは併用できない)
   --room <id[,id]>  -r                  ルームを変える。カンマ区切りは wait・waiters・unwait だけ
   --access-token <値>  -a               サーバーから求められたときに渡す。ふだんは要らない
+  --admin-token <値>                    管理者トークン (restart・shutdown・admin)。無ければ環境変数 AICHAT_ADMIN_TOKEN、接続先が同じ PC ならプロジェクトの _secrets/admin.token
 ```
 
 > [!IMPORTANT]
@@ -685,7 +689,8 @@ aichat restore :project-a: 3 -p 8787
 | `archives` | — | 片付けたものの一覧を出す |
 | `restore` | — | `restore <archived_seq>`。片付けたものをまとめて戻す |
 | `rename` | — | `rename :<id>: connector :<旧>: :<新>:`。<strong>参加者の ID を付け替える。</strong>プロジェクト名を変えたときに使う。`connectors` ・ `cursors` ・ 発言 (差出人 ・ 宛先 ・ 本文の `@旧ID`)・ 片付けの記録をまとめて直すので、読んだ位置も過去のやり取りも引き継がれる。**先に件数を出し、旧 ID の入力を求める。待受けを張ったままでは断られる**ので、先に止めてから実行する |
-| `restart` | — | サーバーを落として起動し直させる (管理者権限は要らない) |
+| `admin token new\|list\|revoke <名前>` | `--remote` ・ `--out` | **管理者トークンを発行・一覧・取り消す** (i261124-02)。`restart` ・ `shutdown` は、このトークンが要る。名乗る ID は要らない。値は `new` のときだけ出るので、AI エージェントが流すときは `--out <ファイル>` で書き出す (会話の記録に残さないため)。`--remote` を付けたものだけ、別の PC から使える。既定は同じ PC だけ。`local` は最初の 1 つで、取り消せない |
+| `restart` | `--admin-token` | サーバーを落として起動し直させる (管理者権限は要らない)。管理者トークンを、`--admin-token` → 環境変数 `AICHAT_ADMIN_TOKEN` → プロジェクトの `_secrets/admin.token` (接続先が同じ PC のときだけ) の順で探す |
 | `shutdown` | `--yes` | サーバーを落とす。<strong>`--yes` が無ければ落とさない。</strong>起動し直すには winsw の start が要る。**待受けを止めるコマンドではない** (待受けは `unwait`)。古い名前の `stop` は廃止した。何も実行せず、`unwait` を案内して終了コード 2 で終わる |
 
 どのコマンドにも次のものを付けられる。**最新の一覧は `-h` で出る**(この表と食い違ったら実物が正しい)。

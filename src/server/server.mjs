@@ -6,7 +6,8 @@ import {
 	MAX_ID_LENGTH, MAX_BODY_LENGTH, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT,
 	VERSION, STARTED_AT, IS_TEST, TEST_ACCESS_TOKEN,
 } from './config.mjs';
-import { isLocalRequest, checkBrowserRequest, parseUrl } from './access.mjs';
+import { checkBrowserRequest, parseUrl } from './access.mjs';
+import { authorizeAdmin, getAdminTokens } from './admin-tokens.mjs';
 import { log } from './log.mjs';
 import { nowJst, jstTodayMidnight, jstBefore } from './time.mjs';
 import {
@@ -910,6 +911,52 @@ async function handleRename(req, res) {
 	sendJson(res, 200, { from, to, merged, ...result });
 }
 
+/**
+ * 管理者トークンの発行・一覧・取り消し (i261124-02)。
+ *
+ * 本文は { action: 'new' | 'list' | 'revoke', name, remote }。値は new の応答でだけ返す。
+ * トークンはヘッダだけで受ける (query や cookie では受けない)。
+ * Host・Origin・JSON の検査は、handleRequest の checkBrowserRequest が先に済ませている。
+ */
+async function handleAdminTokens(req, res) {
+	const admin = authorizeAdmin(req);
+	if (!admin.ok) {
+		sendJson(res, admin.status, { error: admin.error });
+		return;
+	}
+	const tokens = getAdminTokens();
+	const input = await readJsonBody(req);
+	const action = String(input.action ?? '');
+
+	if (action === 'list') {
+		sendJson(res, 200, { tokens: tokens.list() });
+		return;
+	}
+	if (action !== 'new' && action !== 'revoke') {
+		throw new BadRequest('action は new・list・revoke のどれかです');
+	}
+
+	const name = String(input.name ?? '');
+	try {
+		if (action === 'new') {
+			const remote = input.remote === true;
+			const value = tokens.issue(name, { remote });
+			log.warn(`管理者トークンを発行しました (名前: ${name} / 別の PC から使える: ${remote} / 発行した管理者: ${admin.name})`);
+			sendJson(res, 200, { name, remote, value });
+			return;
+		}
+		if (!tokens.revoke(name)) {
+			sendJson(res, 404, { error: `${name} という管理者トークンはありません` });
+			return;
+		}
+		log.warn(`管理者トークンを取り消しました (名前: ${name} / 取り消した管理者: ${admin.name})`);
+		sendJson(res, 200, { name, revoked: true });
+	} catch (err) {
+		// 名前の形・重複・local の取り消し。入力の誤りとして返す
+		throw new BadRequest(err.message);
+	}
+}
+
 async function handleExit(req, res) {
 	/*
 	 * POST だけで受ける。
@@ -923,10 +970,11 @@ async function handleExit(req, res) {
 	 * 経由には効かない。archive / restore / rename は同じ理由で先に POST 限定に
 	 * してあり、exit だけが例外として残っていた。
 	 */
-	// 別の PC には読み書きを許すが、止めるのは自分の PC からだけ (i261215-01)
-	if (!isLocalRequest(req)) {
-		log.warn(`別の PC からの終了の要求を断りました (接続元: ${req.socket.remoteAddress})`);
-		sendJson(res, 403, { error: 'shutdown・restart は、サーバーを動かしている PC から -p で実行してください' });
+	// 管理者トークンを持つ者だけ。本文を読む前に照合する (i261124-02)。
+	// 別の PC は、別の PC から使える印の付いたトークンのときだけ通す (i261215-01・決定 63)
+	const admin = authorizeAdmin(req);
+	if (!admin.ok) {
+		sendJson(res, admin.status, { error: admin.error });
 		return;
 	}
 
@@ -940,7 +988,7 @@ async function handleExit(req, res) {
 	}
 
 	const willRestart = code !== 0;
-	log.warn(`終了の要求を受け取りました (要求元: ${who} / 終了コード ${code} / 接続元: ${req.socket.remoteAddress})`);
+	log.warn(`終了の要求を受け取りました (要求元: ${who} / 管理者: ${admin.name} / 終了コード ${code} / 接続元: ${req.socket.remoteAddress})`);
 
 	scheduleExit(res, code, {
 		exit_code: code,
@@ -1093,6 +1141,7 @@ export async function handleRequest(req, res) {
 			if (path === '/api/leave') return await handleLeave(req, res);
 			// 落とす。うっかり叩かないよう /api/admin/ に分け、GET では受けない
 			if (path === '/api/admin/exit') return await handleExit(req, res, url);
+			if (path === '/api/admin/tokens') return await handleAdminTokens(req, res);
 			// 片付けと戻しは GET では受けない。先読みや履歴からの再実行で起きては困る
 			if (path === '/api/admin/archive') return await handleArchive(req, res);
 			if (path === '/api/admin/restore') return await handleRestore(req, res);

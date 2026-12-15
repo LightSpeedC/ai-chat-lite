@@ -90,10 +90,11 @@ describe('usage() とオプションの定義', () => {
 		}
 	});
 
-	test('使い方の表示に AICHAT_ で始まる語が 1 つも出ない', () => {
-		// CLI が読む環境変数は 0 で、名乗る ID と接続先は引数で渡す。
-		// 案内が残ると古い形を試させてしまう。やめた変数の名前は書かない (i261015-02)
-		assert.doesNotMatch(HELP, /AICHAT_/);
+	test('使い方の表示に AICHAT_ で始まる語が出ない (管理者トークンだけは例外)', () => {
+		// 名乗る ID と接続先は引数で渡す。案内が残ると古い形を試させてしまう。
+		// やめた変数の名前は書かない (i261015-02)。例外は AICHAT_ADMIN_TOKEN (i261124-02)
+		assert.doesNotMatch(HELP, /AICHAT_(?!ADMIN_TOKEN\b)/);
+		assert.match(HELP, /AICHAT_ADMIN_TOKEN/);
 	});
 
 	test('待つ長さの単位はオプションとしても定義されている', () => {

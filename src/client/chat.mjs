@@ -1,5 +1,5 @@
 import { basename, join } from 'node:path';
-import { writeFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs';
+import { writeFileSync, mkdirSync, appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -42,7 +42,7 @@ import { describePositions, describeRooms } from './positions.mjs';
  */
 
 /** ID を使わないコマンド。読むだけなので名乗る必要がない */
-const READ_ONLY = new Set(['recent', 'who', 'dump', 'archives']);
+const READ_ONLY = new Set(['recent', 'who', 'dump', 'archives', 'admin']);
 
 const STATUS_MARK = { online: '●', grace: '◐', offline: '○' };
 
@@ -520,12 +520,64 @@ function describeRetry() {
 	return `${span} (${RETRY_INTERVAL_SEC} 秒 × ${retryTimes} 回)まで`;
 }
 
-const postJson = (path, body) =>
+const postJson = (path, body, extraHeaders = {}) =>
 	call(path, {
 		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
+		headers: { 'Content-Type': 'application/json', ...extraHeaders },
 		body: JSON.stringify(body),
 	});
+
+// --- 管理者トークン (i261124-02) ---
+
+/** 接続先が、この PC (localhost・127.0.0.1・[::1]) か */
+function isLoopbackBase(base) {
+	try {
+		const host = new URL(base).hostname.toLowerCase();
+		return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+	} catch {
+		return false;
+	}
+}
+
+/** ファイルの値の前後の空白・BOM・CRLF を取る */
+function cleanToken(text) {
+	return String(text).replace(/^﻿/, '').trim();
+}
+
+/**
+ * 管理者トークンを探して { value, from } を返す。見つからなければ null。
+ *
+ * 探す順は --admin-token → 環境変数 AICHAT_ADMIN_TOKEN → プロジェクトの根の _secrets/admin.token。
+ * ファイルは、接続先が同じ PC のときだけ読む。--url が別のホストなら、local の値は送らない
+ * (よそのサーバーへ出さないため)。現在のフォルダは使わない (他プロジェクトから呼ばれるため)。
+ */
+function findAdminToken() {
+	const given = option('admin-token');
+	if (given !== null && cleanToken(given) !== '') return { value: cleanToken(given), from: '--admin-token' };
+
+	const env = process.env.AICHAT_ADMIN_TOKEN;
+	if (env !== undefined && cleanToken(env) !== '') return { value: cleanToken(env), from: '環境変数 AICHAT_ADMIN_TOKEN' };
+
+	const file = join(ROOT, '_secrets', 'admin.token');
+	if (isLoopbackBase(requireBase()) && existsSync(file)) {
+		const value = cleanToken(readFileSync(file, 'utf8'));
+		if (value !== '') return { value, from: '_secrets/admin.token' };
+	}
+	return null;
+}
+
+/** 管理者の口に付けるヘッダ。見つからなければ送らずに止まる (終了コード 1) */
+function adminHeaders() {
+	const found = findAdminToken();
+	if (found) return { 'X-AiChat-Admin-Token': found.value };
+
+	console.error('管理者トークンが見つかりません。送らずに終わります。');
+	console.error('  探した場所: --admin-token、環境変数 AICHAT_ADMIN_TOKEN、プロジェクトの _secrets/admin.token');
+	if (!isLoopbackBase(requireBase())) {
+		console.error('  接続先が別の PC なので、_secrets/admin.token は読みません。--admin-token か環境変数で渡してください。');
+	}
+	process.exit(1);
+}
 
 // --- 表示 ---
 
@@ -1357,6 +1409,65 @@ async function cmdShutdown() {
 }
 
 /**
+ * 管理者トークンの発行・一覧・取り消し (i261124-02)。
+ *   admin token new <名前> [--remote] [--out <ファイル>]
+ *   admin token list
+ *   admin token revoke <名前>
+ *
+ * 値は new のときだけ出る。AI エージェントが流すと会話の記録に残るので、
+ * --out でファイルに書き出せる (その場合、標準出力に値は出さない)。
+ */
+async function cmdAdmin() {
+	const [group, action, name] = TAIL;
+	const usageError = (text) => {
+		console.error(text);
+		console.error('  使い方: admin token new <名前> [--remote] [--out <ファイル>] | admin token list | admin token revoke <名前>');
+		process.exit(2);
+	};
+	if (group !== 'token' || !['new', 'list', 'revoke'].includes(action)) usageError('admin の後ろは token new・token list・token revoke のどれかです。');
+	if (action !== 'list' && !name) usageError(`${action} には名前を渡してください。`);
+
+	requireBase();
+	const headers = adminHeaders();
+
+	if (action === 'list') {
+		const { tokens } = await postJson('/api/admin/tokens', { action: 'list' }, headers);
+		for (const t of tokens) {
+			const state = t.revoked ? `取り消し済み (${t.revoked})` : '有効';
+			const where = t.remote ? '別の PC から使える' : '同じ PC だけ';
+			console.log(`${t.name}  ${where}  ${state}  作成 ${t.created}  最後に使った ${t.last_used || '-'}`);
+		}
+		console.log(`${tokens.length} 件 (値は出ません)`);
+		return;
+	}
+
+	if (action === 'revoke') {
+		await postJson('/api/admin/tokens', { action: 'revoke', name }, headers);
+		console.log(`${name} を取り消しました。以降、その値は使えません`);
+		return;
+	}
+
+	const remote = hasFlag('remote');
+	const made = await postJson('/api/admin/tokens', { action: 'new', name, remote }, headers);
+	const out = option('out');
+	if (out !== null) {
+		// 値は標準出力に出さない。すでにあるファイルは上書きしない
+		try {
+			writeFileSync(out, `${made.value}\n`, { encoding: 'utf8', flag: 'wx' });
+		} catch {
+			console.error(`値を書き出せません: ${out}`);
+			console.error(`  発行は済んでいます。${made.name} を取り消して、別のファイル名で発行し直してください`);
+			process.exit(1);
+		}
+		console.log(`${made.name} を発行しました (${remote ? '別の PC から使える' : '同じ PC だけ'})。値を書き出しました: ${out}`);
+		return;
+	}
+	console.log(`${made.name} を発行しました (${remote ? '別の PC から使える' : '同じ PC だけ'})。値は今回だけ表示します:`);
+	console.log(made.value);
+	console.log('  AI エージェントが流すと会話の記録に残ります。人が自分のターミナルで流すか、--out でファイルに書き出してください');
+}
+
+/**
  * 落とす。再起動されるかどうかは終了コードで決まる。
  *   restart  … 終了コード 1。異常終了として扱われ、10 秒後に起動し直す
  *   shutdown … 終了コード 0。正常終了として扱われ、止まったまま
@@ -1364,7 +1475,7 @@ async function cmdShutdown() {
  * サービスの再起動と違い管理者権限が要らないため、ソースを直したあとの反映に使える。
  */
 async function cmdExit(exitCode) {
-	const result = await postJson('/api/admin/exit', { connector_id: CONNECTOR_ID, exit_code: exitCode });
+	const result = await postJson('/api/admin/exit', { connector_id: CONNECTOR_ID, exit_code: exitCode }, adminHeaders());
 	console.log(`終了コード ${result.exit_code} で終了します`);
 	console.log(`  ${result.note}`);
 	if (result.will_restart) {
@@ -1759,6 +1870,7 @@ const commands = {
 	rename: cmdRename,
 	restart: cmdRestart,
 	shutdown: cmdShutdown,
+	admin: cmdAdmin,
 };
 
 /*

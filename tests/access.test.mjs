@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { prepareTestDb } from './helpers/prepare-db.mjs';
+import { installTestAdmin } from './helpers/admin.mjs';
 
 /* 別の PC に開くための守り (i261215-01) */
 
@@ -109,10 +110,13 @@ test('POST は JSON だけを受ける', async () => {
 	assert.equal(await send('POST', '/api/admin/exit', {}, body), 415);
 });
 
-test('中継を通った shutdown は断り、ほかの操作は通す', async () => {
+test('中継を通った shutdown は、別の PC から使えるトークンが無ければ断り、ほかの操作は通す', async () => {
+	// 管理者トークンを入れて、「トークンが無いから」でなく「別の PC だから」断ることを見る (i261124-02)
+	const admin = await installTestAdmin(join(here, '..', 'tmp', '_data', 'unit-access', 'admin'));
 	const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': '192.0.2.10' };
 	const body = JSON.stringify({ connector_id: 'test-access', exit_code: 0 });
 	assert.equal(await send('POST', '/api/admin/exit', headers, body), 403);
+	assert.equal(await send('POST', '/api/admin/exit', { ...headers, ...admin.headers }, body), 403, 'local が別の PC から通った');
 	assert.equal(await send('POST', '/api/join', headers, JSON.stringify({ connector_id: 'test-access', connector_role: 'ai' })), 200);
 });
 

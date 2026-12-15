@@ -557,5 +557,42 @@
 			"-r",
 			"'bad,room'"
 		]
+	},
+	{
+		"args": [
+			"admin"
+		]
+	},
+	{
+		"args": [
+			"admin",
+			"token"
+		]
+	},
+	{
+		"args": [
+			"admin",
+			"oops",
+			"-p",
+			"1"
+		]
+	},
+	{
+		"args": [
+			"admin",
+			"token",
+			"new",
+			"-p",
+			"1"
+		]
+	},
+	{
+		"args": [
+			"admin",
+			"token",
+			"revoke",
+			"-p",
+			"1"
+		]
 	}
 ]

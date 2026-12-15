@@ -148,7 +148,7 @@ test('restore.ps1 が通しで動き、目印が入れ替わる (5.1・実サー
 	// テスト側で import した config.mjs の値とは食い違う (別プロセスの別の値)
 	let token = '';
 	server = spawn(process.execPath, [MAIN], {
-		env: { ...process.env, AICHAT_DATA: join(TEST_ROOT, '_data'), AICHAT_PORT: String(port) },
+		env: { ...process.env, AICHAT_DATA: join(TEST_ROOT, '_data'), AICHAT_PORT: String(port), AICHAT_ADMIN_TOKEN: 'restore-test-admin-token' }, // 管理者トークンは環境変数で渡す。restore.ps1 の restart も同じ値を読む (i261124-02)
 		stdio: ['ignore', 'pipe', 'pipe'],
 	});
 	server.stdout.setEncoding('utf8');
@@ -162,7 +162,7 @@ test('restore.ps1 が通しで動き、目印が入れ替わる (5.1・実サー
 	const result = spawn('powershell.exe', [
 		'-NoProfile', '-File', RESTORE, '-Force', '-DataRoot', TEST_ROOT, '-AccessToken', token,
 	], {
-		env: { ...process.env, AICHAT_PORT: String(port) },
+		env: { ...process.env, AICHAT_PORT: String(port), AICHAT_ADMIN_TOKEN: 'restore-test-admin-token' },
 	});
 	let stdout = '';
 	let stderr = '';
