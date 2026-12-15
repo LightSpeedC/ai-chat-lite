@@ -303,7 +303,7 @@ footer a {
 	<div class="inner">
 		<h1>計画: shutdown と restart にアクセストークンを必須にする (i261124-02)</h1>
 		<p class="lead">サーバー停止・再起動エンドポイント (/api/admin/exit) を管理者アクセストークンで保護する設計計画</p>
-		<p class="date">📅 作成: 2026-11-24 / 更新: 2026-11-24</p>
+		<p class="date">📅 作成: 2026-11-24 / 更新: 2026-12-15</p>
 	</div>
 </div>
 
@@ -345,14 +345,68 @@ footer a {
 	<h2>2. API 照合方式</h2>
 	<ul>
 		<li>エンドポイント: <code>POST /api/admin/exit</code></li>
-		<li>照合方法: ヘッダ <code>x-aichat-access-token</code> またはリクエスト JSON 本文内の <code>access_token</code> フィールドを検査。</li>
-		<li>不一致時: HTTP <code>403 Forbidden</code> を返し、サーバーを停止・再起動しない。</li>
+		<li>照合方法: ヘッダ <code>X-AiChat-Admin-Token</code> の値だけを見る (本文には入れない)。<strong><code>--access-token</code>・<code>-a</code> と <code>x-aichat-access-token</code> は、テスト用サーバーの合言葉 (<code>TEST_ACCESS_TOKEN</code>) がすでに使っているので避け、別の名前にする</strong> (事前レビュー 1)。</li>
+		<li>比べ方: 両方を SHA-256 にしてから <code>timingSafeEqual</code> で比べる (長さが違うと例外になるため)。</li>
+		<li>順序: 今ある loopback の検査 (別の PC は 403) の<strong>直後、本文を読む前に</strong>照合する。<code>access.test.mjs</code> の 415 と 403 の順序は変わらない。</li>
+		<li>不一致・欠けは、HTTP <code>403 Forbidden</code> を返し、サーバーを停止・再起動しない。<strong>文言は「別の PC から」と分ける</strong> (例: 「管理者トークンが必要です。<code>_secrets/admin.token</code> か <code>AICHAT_ADMIN_TOKEN</code>」)。ログには違いの種別と接続元を残し、<strong>トークンの値と正しい形は書かない</strong> (決定 57-A)。</li>
 	</ul>
 
 	<h2>3. CLI からの受渡し</h2>
 	<ul>
-		<li>オプション <code>--access-token &lt;値&gt;</code> (短縮 <code>-a</code>) による明示的指定。</li>
-		<li>環境変数 <code>AICHAT_ADMIN_TOKEN</code> が存在する場合は自動参照。</li>
+		<li>探す順: <code>--admin-token &lt;値&gt;</code> → 環境変数 <code>AICHAT_ADMIN_TOKEN</code> → ファイル。付けるのは <code>shutdown</code> と <code>restart</code> (<code>/api/admin/exit</code>) のときだけで、ほかの API には付けない (<code>--url</code> で別のサーバーへ出さないため)。</li>
+		<li><strong>ファイルの探し方の基準は、CLI 自分の exe (または <code>chat.mjs</code>) の位置から <code>../_secrets/admin.token</code></strong>。現在のフォルダは使わない (他プロジェクトのフォルダから呼ばれるため)。サーバー側は <code>ROOT</code> 基準で同じ場所を指す。<code>tmp/aichat-old-*.exe</code> に退避された exe からも見つかるよう、<code>tmp/</code> の 1 つ上を基準にする。</li>
+		<li>見つからないときは、送らずに終わる (終了コード 1)。探した場所の名前 (値でなく) と、どの出どころを使ったか (option・環境変数・ファイル) を出す。</li>
+		<li><code>restore.ps1</code> の <code>--access-token</code> は、これまでどおり試験用サーバー向けのまま。</li>
+	</ul>
+
+	<h2>4. 場合分け (仮に決める。事前レビュー 6〜11)</h2>
+	<ul>
+		<li><strong>生成は <code>main.mjs</code> の起動時だけ</strong>。<code>config.mjs</code> は読むだけにする (試験が import しても、本番の <code>_secrets/</code> に書かない)。<code>ADMIN_TOKEN</code> は、引数か関数で差し込める形にして、試験が値を注入できるようにする。テスト用サーバー (<code>IS_TEST</code>) は <code>DATA_DIR</code> 配下に置く。</li>
+		<li><strong>ファイルを読むとき</strong>、前後の空白・BOM・CRLF を取る。空・読めない・短すぎるものは「壊れている」として、<strong>作り直さず、ログに出して起動を止める</strong>。書くときは排他的作成 (<code>wx</code>) で、2 つ同時に起動しても先の 1 つだけが書く。</li>
+		<li>環境変数とファイルが食い違ったら、サーバーは環境変数を優先する。CLI の失敗時に出どころを出す (上の 3)。</li>
+		<li>サービスの実行ユーザーと CLI を流すユーザーが違い、<code>_secrets/</code> が読めないときは、ファイルの相対パスと環境変数での指定を案内する。<strong>実装のときに、サービスの実行ユーザーを確かめる</strong>。</li>
+		<li>WinSW の設定 (<code>deploy/node-ai-chat-lite-winsw.xml</code>) はトークンの値を書かない。ファイル方式が既定。</li>
+		<li>トークンを変えるとき: ファイルを消して、サービスを管理者権限で再起動する (トークン無しの CLI では再起動できないため)。手順は使い方の資料に書く。</li>
+	</ul>
+
+	<h2>5. 決めたこと</h2>
+	<ul>
+		<li><strong>55-A</strong>: 環境変数を優先し、無ければ自動生成してファイルに保存する。</li>
+		<li><strong>56-A</strong>: 導入期間を置かず、最初から必須にする。</li>
+		<li><strong>57-A</strong>: 不一致は 403 とログ。トークンの値は書かない。</li>
+	</ul>
+
+	<div class="callout">
+		<p><strong>守れる範囲:</strong></p>
+		<p>効くのは、同じ PC の別プロセスや AI エージェントの偶発的な誤呼び出しである。トークンのファイルは同じユーザーなら読めるため、悪意のある同一ユーザーの呼び出しは防げない。別の PC からは、トークンの有無によらず、今ある loopback の検査で断る。</p>
+	</div>
+
+	<h2>6. 今ある動き (変えない。守る試験つき)</h2>
+	<div class="tablewrap">
+		<table>
+			<thead>
+				<tr><th>動き</th><th>守る試験</th></tr>
+			</thead>
+			<tbody>
+				<tr><td>別の PC (loopback 以外) からは 403</td><td><code>tests/access.test.mjs</code></td></tr>
+				<tr><td>POST だけ受ける。JSON 本文が必須</td><td><code>tests/server.test.mjs</code></td></tr>
+				<tr><td><code>exit_code</code> は 0〜255。0 は再起動しない</td><td><code>tests/server.test.mjs</code></td></tr>
+				<tr><td>CLI は <code>--yes</code> が無いと止まる</td><td><code>tests/cli-rs.test.mjs</code> ・ <code>tools/40_test/compare-cli.mjs</code></td></tr>
+				<tr><td>知らない Host・Origin は 403</td><td><code>tests/access.test.mjs</code></td></tr>
+				<tr><td>415 と 403 の判定の順序</td><td><code>tests/access.test.mjs</code></td></tr>
+			</tbody>
+		</table>
+	</div>
+
+	<h2>7. 新しく試験で守る動き</h2>
+	<ul>
+		<li>トークン無し・違う値は 403、正しい値は通る。</li>
+		<li>ログにトークンの値が出ない。</li>
+		<li>別の PC は、トークンの有無によらず 403。</li>
+		<li>試験が本番の <code>_secrets/</code> に触らない。</li>
+		<li>ファイルが空・壊れているときは、起動を止める。</li>
+		<li>既存の <code>exit</code> の試験 (<code>server.test.mjs</code>・<code>archive-exit.test.mjs</code>) には、トークンを足して通す。</li>
+		<li>Node 版と Rust 版が、同じ探し方でヘッダを付ける (突き合わせ)。</li>
 	</ul>
 </section>
 
@@ -364,10 +418,12 @@ footer a {
 				<tr><th>コンポーネント</th><th>変更箇所</th><th>変更内容</th></tr>
 			</thead>
 			<tbody>
-				<tr><td class="nowrap">サーバー (Node)</td><td><code>src/server/config.mjs</code><br><code>src/server/server.mjs</code></td><td><code>ADMIN_TOKEN</code> のロード機構追加。<br><code>handleExit()</code> 内でトークン照合を追加し、不一致なら 403 応答。</td></tr>
-				<tr><td class="nowrap">CLI (Node)</td><td><code>src/client/chat.mjs</code></td><td><code>cmdExit()</code> のリクエスト本文にトークンを付与。トークンが無い場合は警告を出して中断。</td></tr>
-				<tr><td class="nowrap">CLI (Rust)</td><td><code>src/cli-rs/src/commands.rs</code></td><td><code>exit_server()</code> のリクエスト本文に <code>access_token</code> を付与。</td></tr>
-				<tr><td class="nowrap">運用スクリプト</td><td><code>tools/80_ops/restore.ps1</code></td><td><code>restore.ps1</code> の <code>restart</code> 呼び出し時にトークンを引数または環境変数で渡す。</td></tr>
+				<tr><td class="nowrap">サーバー (Node)</td><td><code>src/server/config.mjs</code><br><code>src/server/server.mjs</code></td><td><code>config.mjs</code> は <code>ADMIN_TOKEN</code> を読むだけ。生成・保存は <code>main.mjs</code> の起動時 (環境変数 → ファイル → 自動生成)。<br><code>handleExit()</code> の loopback の検査の直後に、ヘッダの照合を足し、不一致なら 403 (文言は別)。</td></tr>
+				<tr><td class="nowrap">テスト用サーバー</td><td><code>tools/40_test/start-test-server.mjs</code></td><td>試験では本番の <code>_secrets/admin.token</code> を触らない。置き場を試験用に分ける。</td></tr>
+				<tr><td class="nowrap">CLI (Node)</td><td><code>src/client/options.mjs</code><br><code>src/client/chat.mjs</code></td><td><code>--admin-token</code> を定義 (定義の出どころは 1 か所)。<code>cmdExit()</code> がヘッダに付ける。無ければ送らずに終わる。</td></tr>
+				<tr><td class="nowrap">CLI (Rust)</td><td><code>src/cli-rs/src/commands.rs</code></td><td><code>exit_server()</code> に同じ探し方でヘッダを付ける。定義 JSON を書き出し直し、<code>schema</code> を上げる。</td></tr>
+				<tr><td class="nowrap">運用スクリプト</td><td><code>tools/80_ops/restore.ps1</code></td><td>CLI が自動で読むので変更は要らない見込み。実装のときに確かめ、要るときだけ直す。</td></tr>
+				<tr><td class="nowrap">資料</td><td>設計書 ・ README ・ 環境変数の調査資料</td><td>API 節・コマンド表を直す。<code>AICHAT_ADMIN_TOKEN</code> を環境変数の資料の 3 つの表に足す。</td></tr>
 			</tbody>
 		</table>
 	</div>
@@ -379,10 +435,11 @@ footer a {
 		<li><strong>一般コマンドへの影響</strong>: <code>join</code>, <code>wait</code>, <code>say</code>, <code>recent</code>, <code>who</code> 等の一般利用には一切影響しない（トークン不要のまま）。</li>
 		<li><strong>移行手順</strong>:
 			<ol>
-				<li>サーバー側に管理者トークン生成・照合機能を実装（未設定時は警告ログを出して素通りさせる移行期間を設けることも可能）。</li>
-				<li>CLI（Node / Rust）にトークン受渡しを実装。</li>
-				<li><code>restore.ps1</code> を更新。</li>
-				<li>テストスイートの全件通過を確認後、本番へ展開。</li>
+				<li>試験を先に書く: 2 章の 7 節の新しい試験を足し、既存の <code>exit</code> の試験にはトークンを注入する。❌Red を見る。</li>
+				<li>サーバー側にトークンの生成・保存・照合を実装 (最初から必須。素通りの期間は置かない)。</li>
+				<li>CLI (Node / Rust) にトークンの受渡しを実装し、突き合わせの試験を通す。</li>
+				<li>資料を直す。全試験の合格を確認する。</li>
+				<li>本番へ反映する。<strong>反映の順は、先に <code>aichat.exe</code> を入れ直し、そのあとサーバーを再起動する</strong> (逆だと、古い CLI のままでは shutdown と restart が 403 になり、再起動できない。新しい exe からの 1 回目の再起動は、古いサーバーに通る)。反映後に、ほかの場所にある古い <code>aichat.exe</code>・<code>aichat-bun</code>・別の clone の <code>chat.mjs</code> が無いかを数える。</li>
 			</ol>
 		</li>
 	</ul>
