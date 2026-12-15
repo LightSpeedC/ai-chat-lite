@@ -579,13 +579,17 @@ aichat who -p 8787</code></pre>
   restart :&lt;id&gt;:                        落として起動し直させる (ソース修正の反映に使う)
   shutdown :&lt;id&gt;: --yes                 サーバーを落とす。--yes が無ければ落とさない。起動し直すには winsw の start が要る
       --yes                             サーバーを落とすことを承知した印。付けなければ落とさない
+  admin token new|list|revoke &lt;名前&gt;    管理者トークンを発行・一覧・取り消す。名乗る ID は要らない。値は発行のときだけ出る
+      --remote                          admin token new で、別の PC から使えるトークンにする。既定は同じ PC だけ
+      --out &lt;path&gt;                      admin token new で、値を標準出力でなくこのファイルに書く
 
 どのコマンドにも付けられるもの:
   --help  -h                            この使い方を出す。コマンドを付けなくても出る
   --port &lt;ポート&gt;  -p                   localhost のポートだけを変える
   --url &lt;URL&gt;  -u                       接続先。ホストごと変える (--port とは併用できない)
   --room &lt;id[,id]&gt;  -r                  ルームを変える。カンマ区切りは wait・waiters・unwait だけ
-  --access-token &lt;値&gt;  -a               サーバーから求められたときに渡す。ふだんは要らない</code></pre>
+  --access-token &lt;値&gt;  -a               サーバーから求められたときに渡す。ふだんは要らない
+  --admin-token &lt;値&gt;                    管理者トークン (restart・shutdown・admin)。無ければ環境変数 AICHAT_ADMIN_TOKEN、接続先が同じ PC ならプロジェクトの _secrets/admin.token</code></pre>
 
 	<div class="callout callout-important">
 		<p><strong>この貼り付けは手で写したものである。</strong><code>--help</code> の中身は定義 (<code>src/client/options.mjs</code>)から組み立てているので実物どうしはずれないが、<strong>この資料に貼った分は生成物ではない</strong>。実際に <code>--with-joins</code> と <code>recent</code> の絞り込み 6 つが抜けたまま残っていた (レビュー #21 high 2)。</p>
@@ -1242,7 +1246,8 @@ printf 'sandbox-test\n' | aichat archive :project-a: room sandbox-test -p 8787</
 			<tr><td class="nowrap"><code>archives</code></td><td class="nowrap">—</td><td>片付けたものの一覧を出す</td></tr>
 			<tr><td class="nowrap"><code>restore</code></td><td class="nowrap">—</td><td><code>restore &lt;archived_seq&gt;</code>。片付けたものをまとめて戻す</td></tr>
 			<tr><td class="nowrap"><code>rename</code></td><td class="nowrap">—</td><td><code>rename :&lt;id&gt;: connector :&lt;旧&gt;: :&lt;新&gt;:</code>。<strong>参加者の ID を付け替える。</strong>プロジェクト名を変えたときに使う。<code>connectors</code> ・ <code>cursors</code> ・ 発言 (差出人 ・ 宛先 ・ 本文の <code>@旧ID</code>)・ 片付けの記録をまとめて直すので、読んだ位置も過去のやり取りも引き継がれる。<strong>先に件数を出し、旧 ID の入力を求める。待受けを張ったままでは断られる</strong>ので、先に止めてから実行する</td></tr>
-			<tr><td class="nowrap"><code>restart</code></td><td class="nowrap">—</td><td>サーバーを落として起動し直させる (管理者権限は要らない)</td></tr>
+			<tr><td class="nowrap"><code>admin token new|list|revoke &lt;名前&gt;</code></td><td class="nowrap"><code>--remote</code> ・ <code>--out</code></td><td><strong>管理者トークンを発行・一覧・取り消す</strong> (i261124-02)。<code>restart</code> ・ <code>shutdown</code> は、このトークンが要る。名乗る ID は要らない。値は <code>new</code> のときだけ出るので、AI エージェントが流すときは <code>--out &lt;ファイル&gt;</code> で書き出す (会話の記録に残さないため)。<code>--remote</code> を付けたものだけ、別の PC から使える。既定は同じ PC だけ。<code>local</code> は最初の 1 つで、取り消せない</td></tr>
+			<tr><td class="nowrap"><code>restart</code></td><td class="nowrap"><code>--admin-token</code></td><td>サーバーを落として起動し直させる (管理者権限は要らない)。管理者トークンを、<code>--admin-token</code> → 環境変数 <code>AICHAT_ADMIN_TOKEN</code> → プロジェクトの <code>_secrets/admin.token</code> (接続先が同じ PC のときだけ) の順で探す</td></tr>
 			<tr><td class="nowrap"><code>shutdown</code></td><td class="nowrap"><code>--yes</code></td><td>サーバーを落とす。<strong><code>--yes</code> が無ければ落とさない。</strong>起動し直すには winsw の start が要る。<strong>待受けを止めるコマンドではない</strong> (待受けは <code>unwait</code>)。古い名前の <code>stop</code> は廃止した。何も実行せず、<code>unwait</code> を案内して終了コード 2 で終わる</td></tr>
 		</tbody>
 	</table>

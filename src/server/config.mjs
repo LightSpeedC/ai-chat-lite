@@ -46,6 +46,14 @@ export const IS_TEST = DATA_DIR !== PRODUCTION_DATA_DIR;
 export const DB_PATH = join(DATA_DIR, 'chat.db');
 
 /**
+ * 管理者トークンの置き場 (i261124-02)。本番はプロジェクトの根の _secrets (Git 管理外)。
+ * テスト用は、本番の値を触らないよう、データの置き場の下に分ける。
+ */
+export const SECRETS_DIR = IS_TEST ? DATA_DIR : join(ROOT, '_secrets');
+export const ADMIN_TOKENS_FILE = join(SECRETS_DIR, 'admin-tokens.json');
+export const ADMIN_TOKEN_FILE = join(SECRETS_DIR, 'admin.token');
+
+/**
  * テスト用として立ったときのアクセストークン。
  *
  * 他プロジェクトがテスト環境へ繋いでくると、テスト中のデータに他人の発言が混ざる。

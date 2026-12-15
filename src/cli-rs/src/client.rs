@@ -102,6 +102,8 @@ pub fn verdict_of(status: u16) -> Verdict {
 pub struct Client {
 	pub base: Base,
 	pub access_token: Option<String>,
+	/// 管理者トークン (i261124-02)。管理者の口 (/api/admin/exit・/api/admin/tokens) にだけ付ける
+	pub admin_token: Option<String>,
 	/// 繋ぎ直す回数。コマンドで変わる
 	pub retry_times: i64,
 	pub retry_interval_sec: i64,
@@ -119,6 +121,12 @@ impl Client {
 		let mut headers = Vec::new();
 		if let Some(token) = &self.access_token {
 			headers.push(("X-AiChat-Access-Token".to_string(), token.clone()));
+		}
+		// ほかの API には付けない (--url で別のサーバーへ出さないため)
+		if path.starts_with("/api/admin/exit") || path.starts_with("/api/admin/tokens") {
+			if let Some(token) = &self.admin_token {
+				headers.push(("X-AiChat-Admin-Token".to_string(), token.clone()));
+			}
 		}
 		http::send(
 			&Request {
@@ -300,6 +308,7 @@ mod tests {
 		let c = Client {
 			base: base(None, Some("8787")),
 			access_token: None,
+			admin_token: None,
 			retry_times: 6,
 			retry_interval_sec: 10,
 		};

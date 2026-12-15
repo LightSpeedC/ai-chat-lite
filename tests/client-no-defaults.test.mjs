@@ -58,6 +58,8 @@ const MINIMUM = {
 	archives: [],
 	restore: [wrapId(ME), '1'],
 	rename: [wrapId(ME), 'connector', wrapId('test-from'), wrapId('test-to')],
+	// 名乗る ID は要らない。接続先が無ければ、管理者トークンを探す前に止まる (i261124-02)
+	admin: ['token', 'list'],
 	restart: [wrapId(ME), '--yes'],
 	// --yes を付けないと、接続先より先に「落とさない/再起動しない」で止まる。確かめたいのは接続先の不足
 	shutdown: [wrapId(ME), '--yes'],
@@ -127,11 +129,18 @@ describe('環境変数では渡せない', () => {
 	 * i260908-05)。読む口が無いことは、ソース自体に process.env.AICHAT_*
 	 * が現れないことでしか確かめられない
 	 */
-	test('AICHAT_ で始まる環境変数を読む口が無い', () => {
+	test('AICHAT_ で始まる環境変数を読む口が無い (管理者トークンだけは例外)', () => {
+		/*
+		 * 例外は AICHAT_ADMIN_TOKEN の 1 つだけ (i261124-02)。秘密の値を引数に書くと
+		 * プロセス一覧に出てしまうため、環境変数でも渡せるようにした。接続先・名乗る ID・
+		 * ルームには広げない。
+		 */
 		const clientSrc = readFileSync(CLIENT, 'utf8');
 		const optionsSrc = readFileSync(OPTIONS_SRC, 'utf8');
-		assert.doesNotMatch(clientSrc, /process\.env\.AICHAT_/, 'chat.mjs が AICHAT_ 系の環境変数を読んでいる');
-		assert.doesNotMatch(optionsSrc, /process\.env\.AICHAT_/, 'options.mjs が AICHAT_ 系の環境変数を読んでいる');
+		const others = /process\.env\.AICHAT_(?!ADMIN_TOKEN\b)/;
+		assert.doesNotMatch(clientSrc, others, 'chat.mjs が AICHAT_ 系の環境変数を読んでいる');
+		assert.doesNotMatch(optionsSrc, others, 'options.mjs が AICHAT_ 系の環境変数を読んでいる');
+		assert.doesNotMatch(optionsSrc, /process\.env\.AICHAT_ADMIN_TOKEN/, '管理者トークンを読むのは chat.mjs だけ');
 	});
 });
 

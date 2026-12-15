@@ -16,7 +16,7 @@ import { ID_WRAP } from '../../src/client/options.mjs';
  * chat.mjs 側の READ_ONLY と揃えること。あちらは import できない
  * (トップレベルでコマンドを走らせる作りのため)。
  */
-export const NO_ID = new Set(['recent', 'who', 'dump', 'archives', '--help', '-h']);
+export const NO_ID = new Set(['recent', 'who', 'dump', 'archives', 'admin', '--help', '-h']);
 
 /** ID をコロンで囲む */
 export function wrapId(connectorId) {

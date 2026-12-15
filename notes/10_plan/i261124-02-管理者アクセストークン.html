@@ -397,7 +397,7 @@ footer a {
 	<h1>場合分け (仮に決める)</h1>
 	<ul>
 		<li><strong>生成は <code>main.mjs</code> の起動時だけ</strong>。<code>config.mjs</code> は読むだけ。照合は、管理者の表を引数や関数で差し込める形にして、試験が値を注入できるようにする。テスト用サーバー (<code>IS_TEST</code>) は <code>DATA_DIR</code> 配下に置き、本番の <code>_secrets/</code> に触らない。</li>
-		<li>ファイルを読むとき、前後の空白・BOM・CRLF を取る。<code>admin-tokens.json</code> が壊れている・読めないときは、<strong>作り直さず、ログに出して起動を止める</strong>。</li>
+		<li>ファイルを読むとき、前後の空白・BOM・CRLF を取る。<code>admin-tokens.json</code> が壊れている・読めないときは、<strong>作り直さず、ログに出す。サーバーは止めない</strong> (止めると WinSW が 10 秒おきに起動し直し、全プロジェクトの待受けが切れ続ける。事後レビューの指摘)。管理者の口 (shutdown・restart・admin) だけを使えない状態にし、直すまではサービスの再起動 (管理者権限) で入れ替える。空の <code>admin.token</code> は「無い」と同じに扱い、作り直して上書きする。保存に失敗したときは、メモリの変更を元に戻す。「最後に使った日時」の保存に失敗しても、shutdown・restart は通す。</li>
 		<li>管理者が全員取り消された場合は、新しく発行する口が無くなる。<strong><code>local</code> は取り消せない</strong>ことにする (最後の 1 つを守る)。</li>
 		<li>サービスの実行ユーザーと CLI のユーザーが違い、<code>_secrets/</code> が読めないときは、相対パスと環境変数での指定を案内する。実装のときに、サービスの実行ユーザーを確かめる。</li>
 		<li>WinSW の設定 (<code>deploy/node-ai-chat-lite-winsw.xml</code>) にトークンの値を書かない。</li>
@@ -445,6 +445,7 @@ footer a {
 				<tr><td>CLI は <code>--yes</code> が無いと止まる</td><td>変えない</td><td><code>tests/cli-rs.test.mjs</code> ・ <code>tools/40_test/compare-cli.mjs</code></td></tr>
 				<tr><td>知らない Host・Origin は 403</td><td>変えない</td><td><code>tests/access.test.mjs</code></td></tr>
 				<tr><td>415 と 403 の判定の順序</td><td>変えない</td><td><code>tests/access.test.mjs</code></td></tr>
+				<tr><td>クライアントは <code>AICHAT_</code> で始まる環境変数を読まない (秘密でない設定を、プロセス一覧に出ない形で渡さないため)</td><td><strong>変える</strong>: <code>AICHAT_ADMIN_TOKEN</code> の 1 つだけ例外 (秘密の値を引数に書くとプロセス一覧に出るため)。接続先・名乗る ID・ルームには広げない。実装のときに見つけた (計画の「今ある動き」から漏れていた)</td><td><code>tests/client-no-defaults.test.mjs</code>・<code>tests/client-usage.test.mjs</code> を直す</td></tr>
 				<tr><td><code>join</code>・<code>wait</code>・<code>say</code>・<code>recent</code> 等はトークン不要</td><td>変えない</td><td>既存の全試験</td></tr>
 			</tbody>
 		</table>
@@ -477,7 +478,7 @@ footer a {
 		<li>発行・一覧・取り消し。取り消し後は 403。同じ名前は作れない。<code>local</code> は取り消せない。一覧に値が出ない。</li>
 		<li>別の PC: <code>remote</code> のトークン (通る)・印の無いトークン (403)・<code>local</code> (403)・なし (403)。失敗の連続で、接続元を一時的に断る。</li>
 		<li>ログとファイルに、トークンの値が出ない (<code>admin-tokens.json</code> はハッシュだけ)。</li>
-		<li><code>admin-tokens.json</code> が空・壊れているときは、起動を止める。2 つ同時に書いても壊れない。</li>
+		<li><code>admin-tokens.json</code> が空・壊れているときは、作り直さず、管理者の口だけを使えなくする (サーバーは動き続ける)。2 つ同時に書いても壊れない。</li>
 		<li>試験が本番の <code>_secrets/</code> に触らない。<code>--url</code> が別のホストなら、ファイルの値を送らない。ファイルの基準位置が exe と <code>chat.mjs</code> で同じ場所を指す。</li>
 		<li>loopback は遮断されない。遮断の表が増え続けない。CLI は 403・429 を繰り返さない。</li>
 		<li>Origin が違えば、正しいトークンでも <code>/api/admin/tokens</code> は 403。トークンは query・cookie では受けない。サーバーのログに本文が出ない。</li>

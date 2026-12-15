@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { prepareTestDb } from './helpers/prepare-db.mjs';
+import { installTestAdmin } from './helpers/admin.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TEST_DATA = join(here, '..', 'tmp', '_data', 'unit-server');
@@ -43,7 +44,9 @@ after(async () => {
  * このテストは置き場を差し替えて動くのでテスト用として立ち、
  * サーバーは合図を持たない相手を断る。付けないと 403 になる。
  */
-const AUTH = { 'X-AiChat-Access-Token': TEST_ACCESS_TOKEN };
+// exit の試験が通るよう、管理者トークン (local) を付ける (i261124-02)
+const admin = await installTestAdmin(join(TEST_DATA, 'admin'));
+const AUTH = { 'X-AiChat-Access-Token': TEST_ACCESS_TOKEN, ...admin.headers };
 
 async function post(path, body) {
 	const res = await fetch(base + path, {

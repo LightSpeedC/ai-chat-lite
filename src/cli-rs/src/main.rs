@@ -163,6 +163,7 @@ fn run() -> i32 {
 	let cli = client::Client {
 		base,
 		access_token: a.option("access-token", Some("a")).map(|s| s.to_string()),
+		admin_token: None,
 		retry_times: def.retry_times(command),
 		retry_interval_sec: def.retry_interval_sec,
 	};
@@ -173,7 +174,7 @@ fn run() -> i32 {
 	 * 逆にすると、ID を書き忘れたときに「テスト (:NNNN)」が先に出る。
 	 * 案内の頭に別の行が挟まると、読み手は何を直せばよいか探すことになる。
 	 */
-	const READ_ONLY: [&str; 4] = ["recent", "who", "dump", "archives"];
+	const READ_ONLY: [&str; 5] = ["recent", "who", "dump", "archives", "admin"];
 	let me = if READ_ONLY.contains(&command) {
 		String::new()
 	} else {
@@ -357,7 +358,13 @@ fn run() -> i32 {
 				eprintln!("  影響を理解し、ユーザーの承認を得た上で本当に再起動する場合は --yes を付けてください。");
 				return EXIT_USAGE;
 			}
-			commands::exit_server(&cli, &me, 1)
+			{
+					let cli = match admin_client(&cli, &a) {
+						Ok(c) => c,
+						Err(code) => return code,
+					};
+					commands::exit_server(&cli, &me, 1)
+				}
 		}
 		"shutdown" => {
 			// 待受けを止めたつもりで打つ取り違えを防ぐため、承知した印を求める。繋ぐ前に断る
@@ -368,7 +375,35 @@ fn run() -> i32 {
 				eprintln!("  影響を理解し、ユーザーの承認を得た上で本当に停止する場合は --yes を付けてください。");
 				return EXIT_USAGE;
 			}
-			commands::exit_server(&cli, &me, 0)
+			{
+					let cli = match admin_client(&cli, &a) {
+						Ok(c) => c,
+						Err(code) => return code,
+					};
+					commands::exit_server(&cli, &me, 0)
+				}
+		}
+		// 管理者トークンの発行・一覧・取り消し (i261124-02)。名乗る ID は要らない
+		"admin" => {
+			let group = positionals.first().copied().unwrap_or("");
+			let action = positionals.get(1).copied().unwrap_or("");
+			let name = positionals.get(2).copied().unwrap_or("");
+			let usage = "  使い方: admin token new <名前> [--remote] [--out <ファイル>] | admin token list | admin token revoke <名前>";
+			if group != "token" || !["new", "list", "revoke"].contains(&action) {
+				eprintln!("admin の後ろは token new・token list・token revoke のどれかです。");
+				eprintln!("{}", usage);
+				return EXIT_USAGE;
+			}
+			if action != "list" && name.is_empty() {
+				eprintln!("{} には名前を渡してください。", action);
+				eprintln!("{}", usage);
+				return EXIT_USAGE;
+			}
+			let cli = match admin_client(&cli, &a) {
+				Ok(c) => c,
+				Err(code) => return code,
+			};
+			commands::admin_token(&cli, action, name, a.has_flag("remote", None), a.option("out", None))
 		}
 		"archives" => commands::archives(&cli),
 		"dump" => {
@@ -402,6 +437,71 @@ fn run() -> i32 {
 			eprintln!("  サービスが動いているか確認してください");
 			eprintln!("  例: deploy\\node-ai-chat-lite-winsw.exe status");
 			def.exit_unreachable as i32
+		}
+	}
+}
+
+/// 前後の空白・BOM・CRLF を取る (PowerShell で書くと付く)
+fn clean_token(text: &str) -> String {
+	text.trim_start_matches('\u{feff}').trim().to_string()
+}
+
+/// 接続先が、この PC (localhost・127.0.0.1・[::1]) か
+fn is_loopback_host(host: &str) -> bool {
+	let h = host.to_ascii_lowercase();
+	h == "localhost" || h == "127.0.0.1" || h == "[::1]" || h == "::1"
+}
+
+/// 管理者トークンを探す (i261124-02)。
+///
+/// 順は --admin-token → 環境変数 AICHAT_ADMIN_TOKEN → プロジェクトの根の _secrets/admin.token。
+/// ファイルは接続先が同じ PC のときだけ読む (local の値をよそのサーバーへ出さないため)。
+/// 根は自分の exe の 1 つ上 (bin/aichat.exe。tmp/aichat-old-*.exe に退避されても同じ)。
+/// 現在のフォルダは使わない (他プロジェクトから呼ばれるため)。node 版と同じ順・同じ場所。
+fn find_admin_token(a: &Args, base: &client::Base) -> Option<String> {
+	if let Some(v) = a.option("admin-token", None) {
+		let v = clean_token(v);
+		if !v.is_empty() {
+			return Some(v);
+		}
+	}
+	if let Ok(v) = std::env::var("AICHAT_ADMIN_TOKEN") {
+		let v = clean_token(&v);
+		if !v.is_empty() {
+			return Some(v);
+		}
+	}
+	if is_loopback_host(&base.host) {
+		let file = std::env::current_exe()
+			.ok()
+			.and_then(|exe| exe.parent().and_then(|p| p.parent()).map(|root| root.join("_secrets").join("admin.token")));
+		if let Some(text) = file.and_then(|f| std::fs::read_to_string(f).ok()) {
+			let v = clean_token(&text);
+			if !v.is_empty() {
+				return Some(v);
+			}
+		}
+	}
+	None
+}
+
+/// 管理者の口を叩くための Client を作る。トークンが無ければ、送らずに終了コード 1 を返す
+fn admin_client(cli: &client::Client, a: &Args) -> Result<client::Client, i32> {
+	match find_admin_token(a, &cli.base) {
+		Some(token) => Ok(client::Client {
+			base: cli.base.clone(),
+			access_token: cli.access_token.clone(),
+			admin_token: Some(token),
+			retry_times: cli.retry_times,
+			retry_interval_sec: cli.retry_interval_sec,
+		}),
+		None => {
+			eprintln!("管理者トークンが見つかりません。送らずに終わります。");
+			eprintln!("  探した場所: --admin-token、環境変数 AICHAT_ADMIN_TOKEN、プロジェクトの _secrets/admin.token");
+			if !is_loopback_host(&cli.base.host) {
+				eprintln!("  接続先が別の PC なので、_secrets/admin.token は読みません。--admin-token か環境変数で渡してください。");
+			}
+			Err(1)
 		}
 	}
 }

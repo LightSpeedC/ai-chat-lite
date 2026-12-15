@@ -131,6 +131,9 @@ export const OPTIONS = [
 	{ long: 'url', short: 'u', arg: '<URL>', cmd: null, desc: '接続先。ホストごと変える (--port とは併用できない)' },
 	{ long: 'room', short: 'r', arg: '<id[,id]>', cmd: null, desc: 'ルームを変える。カンマ区切りは wait・waiters・unwait だけ' },
 	{ long: 'access-token', short: 'a', arg: '<値>', cmd: null, desc: 'サーバーから求められたときに渡す。ふだんは要らない' },
+	{ long: 'admin-token', short: null, arg: '<値>', cmd: null, desc: '管理者トークン (restart・shutdown・admin)。無ければ環境変数 AICHAT_ADMIN_TOKEN、接続先が同じ PC ならプロジェクトの _secrets/admin.token' },
+	{ long: 'remote', short: null, arg: '', cmd: 'admin', desc: 'admin token new で、別の PC から使えるトークンにする。既定は同じ PC だけ' },
+	{ long: 'out', short: null, arg: '<path>', cmd: 'admin', desc: 'admin token new で、値を標準出力でなくこのファイルに書く' },
 	{ long: 'role', short: null, arg: 'ai|human', cmd: 'join', desc: '参加するときの区分' },
 	{ long: 'wait-hour', short: 'w', arg: '<時間>', cmd: 'wait', desc: '最大どれだけ待つか (時)。0 で上限なし' },
 	{ long: 'wait-min', short: null, arg: '<分>', cmd: 'wait', desc: '同じ意味を分で (併用できない)' },
@@ -217,6 +220,7 @@ export const FLAGS = new Set(
 export const ADMIN_COMMANDS = [
 	{ name: 'restart', arg: ':<id>: --yes', desc: '落として起動し直させる。--yes が無ければ落とさない (ソース修正の反映に使う)' },
 	{ name: 'shutdown', arg: ':<id>: --yes', desc: 'サーバーを落とす。--yes が無ければ落とさない。起動し直すには winsw の start が要る' },
+	{ name: 'admin', arg: 'token new|list|revoke <名前>', desc: '管理者トークンを発行・一覧・取り消す。名乗る ID は要らない。値は発行のときだけ出る' },
 ];
 
 /**

@@ -79,7 +79,8 @@ describe('Rust 版と node 版の突き合わせ', { skip: ready ? false : 'aich
 
 	test('繋がらないときの案内が node 版と同じで、deploy/ の WinSW を指す (i260830-01)', () => {
 		// 誰も待ち受けていないポート。shutdown は粘らないので、すぐ終わる (--yes が無いと繋ぐ前に断る)
-		const { node, rust } = runBoth(['shutdown', ':test-connector1:', '--port', '1', '--yes']);
+		// 管理者トークンを渡す (i261124-02)。無いと、繋ぐ前に「見つかりません」で止まる
+		const { node, rust } = runBoth(['shutdown', ':test-connector1:', '--port', '1', '--yes', '--admin-token', 'dummy']);
 
 		// 1 行目は OS のエラー名 (ECONNREFUSED と connection refused)で違うので、案内の行だけを比べる
 		const guide = (out) => out.split(/\r?\n/).slice(1).join('\n');

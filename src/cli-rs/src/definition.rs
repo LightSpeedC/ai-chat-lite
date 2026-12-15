@@ -289,19 +289,20 @@ mod tests {
 	}
 
 	#[test]
-	fn コマンドが13件と管理2件ある() {
+	fn コマンドが13件と管理3件ある() {
 		let def = Definition::load().unwrap();
-		// unwait (i261115-01)を足して 13 件
+		// unwait (i261115-01)を足して 13 件。管理コマンドは admin (i261124-02)を足して 3 件
 		assert_eq!(def.commands.len(), 13, "コマンドの数");
-		assert_eq!(def.admin_commands.len(), 2, "管理コマンドの数");
+		assert_eq!(def.admin_commands.len(), 3, "管理コマンドの数");
 	}
 
 	#[test]
-	fn オプションが27件ある() {
+	fn オプションが30件ある() {
 		let def = Definition::load().unwrap();
 		// --yes は archive ・ rename ・ restart ・ shutdown の 4 つに出るので 4 件を数える。
-		// shutdown の --yes (i261115-01)で 26 件、restart の --yes (i261124-01)で 27 件
-		assert_eq!(def.options.len(), 27);
+		// shutdown の --yes (i261115-01)で 26 件、restart の --yes (i261124-01)で 27 件。
+		// 管理者トークン (i261124-02) で --admin-token ・ --remote ・ --out (admin) を足して 30 件
+		assert_eq!(def.options.len(), 30);
 	}
 
 	#[test]

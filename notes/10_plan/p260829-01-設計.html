@@ -776,7 +776,8 @@ footer a {
 	<p>読み書きは認証なしで通す。守るのは次の 4 つ。</p>
 
 	<ul>
-		<li><code>shutdown</code>・<code>restart</code> は、接続元が loopback のときだけ受ける。<code>X-Forwarded-For</code>・<code>Forwarded</code> の付いた要求は、中継を通ったものとして断る。仮想マシンからも断る。</li>
+		<li><code>shutdown</code>・<code>restart</code> は、<strong>管理者トークン</strong> (ヘッダ <code>X-AiChat-Admin-Token</code>) が有効なときだけ受ける (i261124-02)。同じ PC (loopback) は、有効なトークンならどれでも通す。<strong>別の PC は、別の PC から使える印 (<code>remote</code>) の付いたトークンのときだけ</strong>通す。<code>X-Forwarded-For</code>・<code>Forwarded</code> の付いた要求は、中継を通ったものとして別の PC 扱いにする。別の PC からの失敗が続いた接続元は、5 分間断る (429)。</li>
+		<li>管理者トークンは、名前をつけて複数発行する (<code>aichat admin token new &lt;名前&gt; [--remote]</code> ・ <code>list</code> ・ <code>revoke</code>)。表は <code>_secrets/admin-tokens.json</code> にハッシュだけを持つ。最初の <code>local</code> は、環境変数 <code>AICHAT_ADMIN_TOKEN</code> か <code>_secrets/admin.token</code>、無ければ起動時に自動生成する。<code>local</code> は同じ PC だけで、取り消せない。通信は暗号化されないので、<code>remote</code> のトークンは使うたびに盗聴で漏れる恐れがある。</li>
 		<li><code>Host</code> は、IP・ドットの無い名前・<code>*.local</code>・自分のホスト名・<code>AICHAT_ALLOWED_HOSTS</code> の名前だけを通す (DNS rebinding の対策)。</li>
 		<li>POST は <code>Content-Type: application/json</code> だけを受け、<code>Origin</code> があれば <code>Host</code> と同じか、足した名前であることを求める。</li>
 		<li>読めない URL には 400 を返し、落ちない。</li>
@@ -1517,7 +1518,12 @@ if (mode.journal_mode !== 'wal') {
 			<tr>
 				<td class="nowrap">POST</td><td class="nowrap"><code>/api/admin/exit</code></td>
 				<td class="nowrap"><code>exit_code</code>(既定 1)</td>
-				<td>プロセスを終える。<a href="#ch07">サービスの再起動</a>に使う</td>
+				<td>プロセスを終える。<a href="#ch07">サービスの再起動</a>に使う。<strong>ヘッダ <code>X-AiChat-Admin-Token</code> が要る</strong> (i261124-02)</td>
+			</tr>
+			<tr>
+				<td class="nowrap">POST</td><td class="nowrap"><code>/api/admin/tokens</code></td>
+				<td class="nowrap"><code>action</code> (<code>new</code> ・ <code>list</code> ・ <code>revoke</code>)<br><code>name</code> ・ <code>remote</code></td>
+				<td>管理者トークンの発行・一覧・取り消し。値は <code>new</code> の応答でだけ返る。<code>local</code> は取り消せない。ヘッダ <code>X-AiChat-Admin-Token</code> が要る</td>
 			</tr>
 		</tbody>
 	</table>
