@@ -429,15 +429,16 @@ footer a {
 }
 </style>
 <style>
-/* この資料だけのもの: 章のアクセント色 (3章 / 色相 280→0 を 140 刻み)と目次の採番 */
+/* この資料だけのもの: 章のアクセント色 (9章 / 色相 280→0 を 35 刻み)と目次の採番 */
 .ch01 { --accent: hsl(280.0, 78%, 25%); --accent2: hsl(280.0, 58%, 55%); --soft: hsl(280.0, 28%, 95%); }
-.ch02 { --accent: hsl(240.0, 78%, 25%); --accent2: hsl(240.0, 58%, 55%); --soft: hsl(240.0, 28%, 95%); }
-.ch03 { --accent: hsl(200.0, 78%, 25%); --accent2: hsl(200.0, 58%, 55%); --soft: hsl(200.0, 28%, 95%); }
-.ch04 { --accent: hsl(160.0, 78%, 25%); --accent2: hsl(160.0, 58%, 55%); --soft: hsl(160.0, 28%, 95%); }
-.ch05 { --accent: hsl(120.0, 78%, 25%); --accent2: hsl(120.0, 58%, 55%); --soft: hsl(120.0, 28%, 95%); }
-.ch06 { --accent: hsl( 80.0, 78%, 25%); --accent2: hsl( 80.0, 58%, 55%); --soft: hsl( 80.0, 28%, 95%); }
-.ch07 { --accent: hsl( 40.0, 78%, 25%); --accent2: hsl( 40.0, 58%, 55%); --soft: hsl( 40.0, 28%, 95%); }
-.ch08 { --accent: hsl(  0.0, 78%, 25%); --accent2: hsl(  0.0, 58%, 55%); --soft: hsl(  0.0, 28%, 95%); }
+.ch02 { --accent: hsl(245.0, 78%, 25%); --accent2: hsl(245.0, 58%, 55%); --soft: hsl(245.0, 28%, 95%); }
+.ch03 { --accent: hsl(210.0, 78%, 25%); --accent2: hsl(210.0, 58%, 55%); --soft: hsl(210.0, 28%, 95%); }
+.ch04 { --accent: hsl(175.0, 78%, 25%); --accent2: hsl(175.0, 58%, 55%); --soft: hsl(175.0, 28%, 95%); }
+.ch05 { --accent: hsl(140.0, 78%, 25%); --accent2: hsl(140.0, 58%, 55%); --soft: hsl(140.0, 28%, 95%); }
+.ch06 { --accent: hsl(105.0, 78%, 25%); --accent2: hsl(105.0, 58%, 55%); --soft: hsl(105.0, 28%, 95%); }
+.ch07 { --accent: hsl( 70.0, 78%, 25%); --accent2: hsl( 70.0, 58%, 55%); --soft: hsl( 70.0, 28%, 95%); }
+.ch08 { --accent: hsl( 35.0, 78%, 25%); --accent2: hsl( 35.0, 58%, 55%); --soft: hsl( 35.0, 28%, 95%); }
+.ch09 { --accent: hsl(  0.0, 78%, 25%); --accent2: hsl(  0.0, 58%, 55%); --soft: hsl(  0.0, 28%, 95%); }
 .toc ol { counter-reset: tocnum; }
 </style>
 </head>
@@ -448,7 +449,7 @@ footer a {
 	<div class="inner">
 		<h1>ai-chat-lite のローカルルール</h1>
 		<p class="lead">このプロジェクトでだけ言えることを書く。全プロジェクト共通の決めごとは別にある</p>
-		<p class="date">📅 作成: 2026-09-04 / 更新: 2026-11-18</p>
+		<p class="date">📅 作成: 2026-09-04 / 更新: 2026-12-16</p>
 	</div>
 </div>
 
@@ -459,7 +460,7 @@ footer a {
 <p>ここに書くのは<strong>このプロジェクトでしか言えないこと</strong>だけである。全プロジェクトに通る決めごとは共通のルールにあり、同じ文を両方に書かない。</p>
 
 <div class="callout callout-important">
-	<p><strong>1〜4 節は、実際に踏んだ落とし穴である。</strong>次のセッションが同じ順路を辿らないようにするのが目的で、一般論を並べる場所ではない。<strong>5〜8 節は、このプロジェクトだけで行う運用手順である。</strong></p>
+	<p><strong>1〜4 節は、実際に踏んだ落とし穴である。</strong>次のセッションが同じ順路を辿らないようにするのが目的で、一般論を並べる場所ではない。<strong>5〜9 節は、このプロジェクトだけで行う運用手順である。</strong></p>
 	<p>root の <code>AGENTS.md</code> はこの資料から生成した Markdown を 1 行で取り込んでいる。<strong>セッションを開くと本文が読み込まれる。</strong></p>
 </div>
 
@@ -474,6 +475,7 @@ footer a {
 		<li class="ch06"><a href="#ch06">環境変数の調査資料を最新に保つ</a></li>
 		<li class="ch07"><a href="#ch07">一区切りついたら commit と push まで行う</a></li>
 		<li class="ch08"><a href="#ch08">作業の前後に chat-review へレビューを頼む</a></li>
+		<li class="ch09"><a href="#ch09">サーバーの開発は _wt/ の作業用ブランチで行う</a></li>
 	</ol>
 </section>
 
@@ -722,6 +724,24 @@ footer a {
 	<p>chat-review がいないとき (終わっている・見つからないとき) は、同じ役割の子を新しく立てる。</p>
 
 	<p><strong>理由:</strong> 共通ルールのとおり。作った本人は、自分の仮定を疑いにくい。</p>
+</section>
+
+<!-- ================= 09 ================= -->
+<section class="ch09" id="ch09">
+	<h1>サーバーの開発は _wt/ の作業用ブランチで行う</h1>
+
+	<p>適用条件: このプロジェクトで、サーバー (<code>src/server/</code>)・CLI (<code>src/client/</code>・<code>src/cli-rs/</code>)・その試験を直すとき。</p>
+
+	<p><strong>develop で直接直さず、<code>_wt/</code> の下に作業用ブランチ (<code>claude-&lt;課題番号&gt;</code>) を切って直す。</strong>試験が通り、レビューが済んでから、develop へ <code>--no-ff</code> で取り込む。本番への反映 (<code>restart</code>) は、取り込んだあとに行う。</p>
+
+	<ul>
+		<li>資料だけ・課題の状態だけの変更は、develop で直接直してよい。</li>
+		<li>worktree の試験は、<code>aichat.exe</code> と <code>node_modules</code> が無いため、3 件が落ちる (<code>exe-swap</code>・<code>launchers</code> の一部と <code>tsc-check</code>)。取り込んだあと、develop で確かめる。</li>
+		<li>片付けるとき、試験が残したプロセスが worktree の <code>_data</code> を掴んでいると、フォルダを消せない。自分が起動したものだけを、PID を指定して止めてから消す。</li>
+		<li>本番へ反映するとき、管理者トークンが要る変更 (i261124-02 の形) は、古い <code>aichat.exe</code> で再起動してから、新しい exe を入れ直す。</li>
+	</ul>
+
+	<p><strong>理由:</strong> 本番のサービスは develop のソースから起動している。develop を書きかけにしておくと、サービスが落ちて起動し直されたとき (<code>restart</code> ・ 異常終了 ・ PC の再起動) に、壊れた状態で立ち上がる (利用者の指示、2026-12-15)。</p>
 </section>
 
 </div>
