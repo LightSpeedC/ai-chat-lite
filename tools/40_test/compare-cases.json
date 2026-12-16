@@ -594,5 +594,58 @@
 			"-p",
 			"1"
 		]
+	},
+	{
+		"args": [
+			"join",
+			":cmp-fixed:",
+			"-r",
+			"public"
+		]
+	},
+	{
+		"args": [
+			"archive",
+			":cmp-fixed:",
+			"connector",
+			":cmp-fixed:"
+		]
+	},
+	{
+		"args": [
+			"archive",
+			":cmp-fixed:",
+			"connector",
+			":cmp-fixed:"
+		],
+		"stdin": "違う名前\n"
+	},
+	{
+		"args": [
+			"archive",
+			":cmp-fixed:",
+			"connector",
+			":cmp-fixed:"
+		],
+		"stdin": "\n"
+	},
+	{
+		"args": [
+			"rename",
+			":cmp-fixed:",
+			"connector",
+			":cmp-fixed:",
+			":cmp-other:"
+		]
+	},
+	{
+		"args": [
+			"rename",
+			":cmp-fixed:",
+			"connector",
+			":cmp-fixed:",
+			":cmp-other:"
+		],
+		"stdin": "違う名前\n"
 	}
 ]
