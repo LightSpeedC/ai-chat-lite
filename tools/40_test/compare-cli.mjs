@@ -61,10 +61,12 @@ function idPair() {
 }
 
 /** 1 通りを走らせて結果を返す */
-export function compare(args, { mask = false } = {}) {
+export function compare(args, { mask = false, stdin = null } = {}) {
 	const server = testServer();
 	const conn = server ? ['-p', server.port, '-a', server.token] : [];
-	const opts = { cwd: root, encoding: 'utf8' };
+	// stdin が null なら何も渡さず、標準入力は閉じた状態で始まる (確認入力が EOF を見る経路)。
+	// 文字列なら、その中身を両者へ同じように渡す (i260913-02)
+	const opts = { cwd: root, encoding: 'utf8', ...(stdin === null ? {} : { input: stdin }) };
 
 	const usesId = args.some((a) => a.includes('{ID}'));
 	const ids = idPair();
@@ -134,16 +136,18 @@ if (fileAt >= 0) {
 let ok = 0;
 let ng = 0;
 for (const entry of cases) {
-	// 一覧では { args, mask } の形も受ける
+	// 一覧では { args, mask, stdin } の形も受ける
 	const args = Array.isArray(entry) ? entry : entry.args;
 	const useMask = Array.isArray(entry) ? mask : (entry.mask ?? mask);
-	const result = compare(args, { mask: useMask });
+	const stdin = Array.isArray(entry) ? null : (entry.stdin ?? null);
+	const result = compare(args, { mask: useMask, stdin });
+	const label = `${args.join(' ') || '(引数なし)'}${stdin === null ? '' : `  <<< ${JSON.stringify(stdin)}`}`;
 	if (result.same) {
 		ok++;
-		console.log(`一致   ${args.join(' ') || '(引数なし)'}`);
+		console.log(`一致   ${label}`);
 	} else {
 		ng++;
-		console.log(`差分   ${args.join(' ') || '(引数なし)'}`);
+		console.log(`差分   ${label}`);
 		showDiff(result);
 	}
 }
