@@ -3,32 +3,35 @@ import { startListening, setHandler, closeListening } from './listen.mjs';
 
 import {
 	PORT, HOSTS, DEFAULT_ROOM, MAX_WAIT_SEC, OFFLINE_CHECK_MS,
-	MAX_ID_LENGTH, MAX_BODY_LENGTH, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT,
+	DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT,
 	VERSION, STARTED_AT, IS_TEST, TEST_ACCESS_TOKEN,
 } from './config.mjs';
 import { checkBrowserRequest, parseUrl } from './access.mjs';
 import { authorizeAdmin, getAdminTokens } from './admin-tokens.mjs';
 import { log } from './log.mjs';
-import { nowJst, jstTodayMidnight, jstBefore } from './time.mjs';
+import { jstTodayMidnight, jstBefore } from './time.mjs';
 import {
 	resolveMessageRef,
 	addMessage, getSince, getLatest, getBefore, getFiltered, getMaxSeq, getSeqBefore,
 	joinConnector, touchConnector, addConnection, removeConnection, listRooms,
 	getCursor, setCursor, getAckedSeq, setAcked, getRange, closeDb, getConnector,
-	previewArchive, archive, restore, listArchives, getAllMessages,
-	previewRename, renameConnector, truncateWal,
+	getAllMessages, truncateWal,
 } from './store.mjs';
 import { listPresence, getPresence, STATUS } from './presence.mjs';
-import { ID_PATTERN } from '../client/options.mjs';
 import { parseMsgId } from './msg-id.mjs';
-import { rejectionReason } from './names.mjs';
 import {
-	waitForMessages, publish, publishPresence,
+	waitForMessages, publish,
 	addSseClient, removeSseClient, releaseAll,
 } from './hub.mjs';
-
-/** 入力の誤りを 400 で返すための例外 */
-class BadRequest extends Error {}
+import {
+	BadRequest, requireId, optionalId, roomOf, roomsOf, rejectTestNames, optionalMsgSeq,
+	requireBody, roleOf, numberOf, excludeOf, readJsonBody,
+} from './validate.mjs';
+import { broadcastPresence, postSystemMessage } from './broadcast.mjs';
+import {
+	handleArchive, handleRestore, handleArchives, handleArchivePreview,
+	handleRenamePreview, handleRename,
+} from './handlers-archive.mjs';
 
 /**
  * サーバー自身が案内を出すときに名乗る名前。
@@ -39,82 +42,6 @@ class BadRequest extends Error {}
  */
 const SERVER_ID = 'ai-chat-lite';
 
-// --- 入力の検証 ---
-
-/**
- * ID として受け取れる文字。参加者の ID とルーム ID の両方に効かせる。
- *
- * CLI 側でも同じ検査をしているが、ここにも置く。CLI だけだと web UI や
- * curl から直に叩いた分が抜ける。逆にサーバーだけだと、往復してからでないと
- * 誤りが分からない。両方に置いて、早く弾きつつ漏らさない形にする。
- *
- * DB の CHECK 制約にはしない。いまの CHECK は長さだけで、文字種を足すと
- * CHECK の変更＝テーブルの作り直しになる。得るものに対して重すぎる。
- *
- * 規則は src/client/options.mjs の ID_PATTERN を見る。CLI と食い違わないよう、
- * 出どころを 1 か所にする。
- */
-const ID_RE = new RegExp(ID_PATTERN);
-
-function requireId(value, name) {
-	const id = String(value ?? '').trim();
-	if (!id) throw new BadRequest(`${name} は必須です`);
-	if (id.length > MAX_ID_LENGTH) throw new BadRequest(`${name} は ${MAX_ID_LENGTH} 文字までです`);
-	if (!ID_RE.test(id)) {
-		throw new BadRequest(`${name} に使えるのは英数字・ハイフン・下線・ピリオド (先頭と末尾には置けません)だけです: ${id}`);
-	}
-	return id;
-}
-
-function optionalId(value, name) {
-	if (value === undefined || value === null || value === '') return null;
-	return requireId(value, name);
-}
-
-function roomOf(value) {
-	return optionalId(value, 'room_id') ?? DEFAULT_ROOM;
-}
-
-/**
- * ルームをカンマ区切りで受け、配列にする。
- *
- * 1 つだけ渡せば今までと同じ結果になる。区切りを exclude と同じカンマにしたのは、
- * 書き方を 2 つ持たないため。重複は落とす。
- */
-function roomsOf(value) {
-	const raw = String(value ?? '').trim();
-	if (!raw) return [DEFAULT_ROOM];
-	const seen = new Set();
-	for (const part of raw.split(',')) seen.add(requireId(part.trim(), 'room_id'));
-	return [...seen];
-}
-
-/**
- * 本番では、テスト用の名前で繋がせない。判定は names.mjs が持つ。
- *
- * どちらの環境かを知っているのはサーバーだけなので、ここで断る。
- */
-function rejectTestNames(connectorId, roomId) {
-	const reason = rejectionReason(connectorId, roomId, IS_TEST);
-	if (reason) throw new BadRequest(reason);
-}
-
-/**
- * 返信先の msg_seq を読む。渡されなければ null。
- *
- * 【存在は確かめない】
- * 指す先が片付けられていることがある。存在を強いると、返信が付いた発言を
- * 片付けられなくなる。画面は指す先が無ければ引用を出さないだけにする。
- * 確かめるのは「1 以上の整数であること」までにする。
- */
-function optionalMsgSeq(value) {
-	if (value === undefined || value === null || value === '') return null;
-	const n = Number(value);
-	if (!Number.isInteger(n) || n < 1) {
-		throw new BadRequest(`reply_to_msg_seq は 1 以上の整数です: ${value}`);
-	}
-	return n;
-}
 
 /**
  * 返信先を msg_seq にして返す。渡されなければ null。
@@ -134,34 +61,6 @@ function replyToOf(input) {
 	return seq;
 }
 
-function requireBody(value) {
-	const body = String(value ?? '');
-	if (!body) throw new BadRequest('msg_body は必須です');
-	if (body.length > MAX_BODY_LENGTH) throw new BadRequest(`msg_body は ${MAX_BODY_LENGTH} 文字までです`);
-	return body;
-}
-
-function roleOf(value) {
-	const role = String(value ?? 'ai');
-	if (role !== 'ai' && role !== 'human') throw new BadRequest('connector_role は ai か human です');
-	return role;
-}
-
-/**
- * 数値として読む。省略されていたら fallback を返す。
- *
- * URL のクエリは省略されると null になり、Number(null) は 0 になってしまう。
- * これを素通しすると、wait を省略しただけで「0 秒待つ」ことになる。
- */
-function numberOf(value, fallback) {
-	if (value === null || value === undefined || value === '') return fallback;
-	const n = Number(value);
-	return Number.isFinite(n) ? n : fallback;
-}
-
-/** messages.msg_kind に入る値。版の SQL の CHECK と同じ並び */
-const MSG_KINDS = ['say', 'join', 'leave', 'archive', 'notice'];
-
 /*
  * SSE で繋ぎ直したときに、まとめて流す上限。
  *
@@ -169,72 +68,6 @@ const MSG_KINDS = ['say', 'join', 'leave', 'archive', 'notice'];
  * 全部流すと、長く切れていた 1 人のために大量の書き込みが続く
  */
 export const SSE_CATCHUP_MAX = 2000;
-
-/**
- * 待受けを起こさない msg_kind を読む。省略されていたら空 (全部で起こす)。
- *
- * 知らない名前は断る。素通しすると「除いたつもりで除けていない」状態になり、
- * 呼ぶ側は待受けが起きる理由を追えない。綴りの間違いは黙って通さない。
- */
-function excludeOf(value) {
-	if (value === null || value === undefined || value === '') return new Set();
-	const kinds = String(value)
-		.split(',')
-		.map((s) => s.trim())
-		.filter((s) => s !== '');
-	for (const kind of kinds) {
-		if (!MSG_KINDS.includes(kind)) {
-			throw new BadRequest(`exclude に使えるのは ${MSG_KINDS.join(' ')} です: ${kind}`);
-		}
-	}
-	return new Set(kinds);
-}
-
-// --- 応答 ---
-
-
-async function readJsonBody(req) {
-	const chunks = [];
-	let size = 0;
-	for await (const chunk of req) {
-		size += chunk.length;
-		// 本文の上限に多少の余裕を持たせた値。これを超えたら読むのをやめる
-		if (size > MAX_BODY_LENGTH * 4) throw new BadRequest('本文が大きすぎます');
-		chunks.push(chunk);
-	}
-	if (chunks.length === 0) return {};
-	try {
-		return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-	} catch {
-		throw new BadRequest('JSON として読めません');
-	}
-}
-
-// --- 在席の変化を知らせる ---
-
-/** 直近に配った在席の状態。変化したときだけ SSE へ流す */
-let lastPresenceJson = '';
-
-function broadcastPresence() {
-	const list = listPresence();
-	const json = JSON.stringify(list);
-	if (json === lastPresenceJson) return;
-	lastPresenceJson = json;
-	publishPresence(list);
-}
-
-/*
- * システムメッセージを積んで配る。
- *
- * refArchivedSeq は片付け・戻しの通知だけが持つ。どの操作を指しているかを
- * 本文とは別に残しておくと、画面がその場で戻すボタンを出せる。本文は
- * --description で書き換えられるため、番号を本文から拾うことはできない。
- */
-function postSystemMessage(roomId, connectorId, kind, body, refArchivedSeq = null) {
-	const message = addMessage({ roomId, fromConnectorId: connectorId, kind, body, refArchivedSeq });
-	publish(message);
-	return message;
-}
 
 /**
  * 直前に見たときの在席。offline へ落ちた瞬間を見つけるために覚えておく。
@@ -682,236 +515,6 @@ function scheduleExit(res, code, payload) {
 const MANAGED_BY = process.env.AICHAT_MANAGED ?? null;
 
 /**
- * プロセスを終える。再起動するかどうかは終了コードで決まる。
- *
- * 既定を 1 (再起動される側)にしているのは、取り違えたときの被害が小さいため。
- * 0 で止めてしまうと、動かし直すのに管理者権限が要る。
- */
-// --- 片付ける (archive) ---
-
-/** 片付けられる対象の種類 */
-const ARCHIVE_KINDS = new Set(['message', 'connector', 'room']);
-
-/**
- * 片付けたことを説明する文を組み立てる。
- *
- * 毎回入力を求めない。求めると面倒で、結局は中身のない文字列が並ぶ。
- * --description で書き換えられる。
- */
-function describeArchive(kind, id, counts, byConnectorId) {
-	const when = nowJst().slice(0, 16);
-	const label = { message: '発言', connector: '参加者', room: 'ルーム' }[kind];
-	const detail =
-		kind === 'message'
-			? '(発言 1 件)'
-			: kind === 'room'
-				? `(発言 ${counts.messages} 件 / 読んだ位置 ${counts.cursors} 件)`
-				: counts.messages > 0
-					? `(発言 ${counts.messages} 件も含む)`
-					: '(発言は残す)';
-
-	return `${when} に ${byConnectorId} が ${label} ${id} を片付けた${detail}`;
-}
-
-async function handleArchive(req, res) {
-	const input = await readJsonBody(req);
-	const kind = String(input.kind ?? '');
-	if (!ARCHIVE_KINDS.has(kind)) throw new BadRequest('kind は message / connector / room です');
-
-	const id = requireId(input.id, 'id');
-	const byConnectorId = requireId(input.connector_id, 'connector_id');
-	const withMessages = Boolean(input.with_messages);
-
-	/*
-	 * 既定のルームは片付けられない。
-	 *
-	 * 参加時の行き先になっているため、片付けると誰も参加できなくなる。
-	 */
-	if (kind === 'room' && id === DEFAULT_ROOM) {
-		throw new BadRequest(`${DEFAULT_ROOM} は片付けられません (参加時の行き先です)`);
-	}
-
-	/*
-	 * confirm に対象の名前を求める。
-	 *
-	 * スクリプトからの誤爆を防ぐため。y や true では通さない。
-	 */
-	if (String(input.confirm ?? '') !== id) {
-		throw new BadRequest(`confirm に "${id}" を入れてください (誤って片付けるのを防ぐため)`);
-	}
-
-	const counts = previewArchive(kind, id, withMessages);
-	if (counts.messages + counts.cursors + counts.connectors === 0) {
-		throw new BadRequest(`片付けるものがありません: ${kind} ${id}`);
-	}
-
-	const description = String(input.description ?? '').trim() || describeArchive(kind, id, counts, byConnectorId);
-	if (description.length > 200) throw new BadRequest('description は 200 文字までです');
-
-	const result = archive({ kind, id, withMessages, byConnectorId, description });
-
-	// 後から「消えている」と気づいたときに経緯を追えるようにする
-	log.warn(`片付けました (archived_seq ${result.archived_seq}): ${description}`);
-
-	/*
-	 * 黙って消えると、他の参加者は何が起きたか分からない。
-	 *
-	 * 片付けたルーム自身に積んでも見えなくなるため、既定のルームに積む。
-	 */
-	postSystemMessage(DEFAULT_ROOM, byConnectorId, 'archive', description, result.archived_seq);
-	broadcastPresence();
-
-	sendJson(res, 200, result);
-}
-
-async function handleRestore(req, res) {
-	const input = await readJsonBody(req);
-	const seq = Math.trunc(numberOf(input.archived_seq, NaN));
-	if (!Number.isInteger(seq) || seq < 1) throw new BadRequest('archived_seq は 1 以上の整数です');
-
-	const byConnectorId = requireId(input.connector_id, 'connector_id');
-	const result = restore(seq);
-	if (!result) throw new BadRequest(`archived_seq ${seq} はありません`);
-
-	log.warn(`戻しました (archived_seq ${seq} / ${result.restored} 件): ${result.row.description}`);
-	postSystemMessage(
-		DEFAULT_ROOM,
-		byConnectorId,
-		'archive',
-		`${nowJst().slice(0, 16)} に ${byConnectorId} が archived_seq ${seq} を戻した (${result.restored} 件)`
-	);
-	broadcastPresence();
-
-	sendJson(res, 200, { archived_seq: seq, restored: result.restored, description: result.row.description });
-}
-
-function handleArchives(res) {
-	sendJson(res, 200, { archives: listArchives() });
-}
-
-async function handleArchivePreview(req, res, url) {
-	const kind = String(url.searchParams.get('kind') ?? '');
-	if (!ARCHIVE_KINDS.has(kind)) throw new BadRequest('kind は message / connector / room です');
-	const id = requireId(url.searchParams.get('id'), 'id');
-	const withMessages = url.searchParams.get('with_messages') === '1';
-
-	sendJson(res, 200, { kind, id, ...previewArchive(kind, id, withMessages) });
-}
-
-/**
- * 付け替える前に、何が書き換わるかを数える。
- *
- * 居ない ID は 400 で断る。0 件のまま名前を打たせても、打ち終えてから
- * 「対象がありません」と言われるだけになる。
- */
-function handleRenamePreview(res, url) {
-	const from = requireId(url.searchParams.get('from'), 'from');
-	const counts = previewRename(from);
-	const total =
-		counts.connectors + counts.cursors + counts.messages_from + counts.messages_to +
-		counts.archives + counts.archive_targets;
-	if (total === 0) throw new BadRequest(`その ID の記録がありません: ${from}`);
-
-	sendJson(res, 200, { from, ...counts });
-}
-
-/**
- * 参加者の ID を付け替える (i260909-02)。
- *
- * ID は 4 つのテーブルに散っている。手で SQL を書くと洗い出しから毎回やり直しに
- * なり、漏らすと「発言は見えるのに一覧にいない」「読んだ位置を失う」形で表に出る。
- */
-async function handleRename(req, res) {
-	const input = await readJsonBody(req);
-	const from = requireId(input.from, 'from');
-	const to = requireId(input.to, 'to');
-	const byConnectorId = requireId(input.connector_id, 'connector_id');
-
-	// 本番でテスト用の名前を名乗らせない。付け替えも新規参加と同じ扱いにする
-	rejectTestNames(to, DEFAULT_ROOM);
-
-	if (from === to) throw new BadRequest(`同じ ID には付け替えられません: ${from}`);
-
-	/*
-	 * confirm に旧 ID を求める。スクリプトからの誤爆を防ぐため (archive と同じ)。
-	 */
-	if (String(input.confirm ?? '') !== from) {
-		throw new BadRequest(`confirm に "${from}" を入れてください (誤って付け替えるのを防ぐため)`);
-	}
-
-	/*
-	 * 待受けが走っている間は断る。
-	 *
-	 * 走らせたまま付け替えると、その待受けは古い ID で poll し続け、新しい ID の
-	 * カーソルを見ない。サーバーは古い ID の位置を進めないので、届いているつもりで
-	 * 届かない状態になる。先に止めてもらう。
-	 */
-	/*
-	 * merge は真偽値だけを受ける。"false" のような文字列を真と読むと、
-	 * 断るはずの付け替えが黙ってまとめになる (i261110-02、23-A)。
-	 */
-	if (input.merge !== undefined && typeof input.merge !== 'boolean') {
-		throw new BadRequest('merge は true か false で渡してください');
-	}
-	const merge = input.merge === true;
-
-	/*
-	 * まとめ先の待受けも見る。走らせたまままとめると、その待受けはまとめる前の
-	 * 読んだ位置で動き続け、寄せた位置を見ない。
-	 */
-	for (const id of merge ? [from, to] : [from]) {
-		const connector = getConnector(id);
-		if (connector && Number(connector.active_connection_count) > 0) {
-			throw new BadRequest(
-				`${id} は待受け (または接続)が ${connector.active_connection_count} 本走っています。止めてから付け替えてください`
-			);
-		}
-	}
-	const mergeTarget = merge ? getConnector(to) : undefined;
-
-	/*
-	 * store が投げるのは入力の誤り (新しい ID が使われている・同じ ID)なので、
-	 * 500 ではなく 400 で返す。500 だと呼ぶ側が「サーバーの不具合」と読む。
-	 */
-	let result;
-	try {
-		result = renameConnector(from, to, { merge });
-	} catch (err) {
-		throw new BadRequest(err.message);
-	}
-	if (!result) throw new BadRequest(`その ID の記録がありません: ${from}`);
-	const merged = Boolean(mergeTarget);
-
-	// 後から「名前が変わっている」と気づいたときに経緯を追えるようにする
-	log.warn(`${merged ? 'まとめました' : '付け替えました'} (${from} → ${to})`);
-
-	/*
-	 * 黙って変わると、他の参加者は同じ相手だと分からない。
-	 * 片付け (archive)と同じく、既定のルームに知らせを積む。
-	 *
-	 * 【自己改名では、知らせも新しい ID から出す】
-	 * 書式は rename :<自分のID>: connector :<旧>: :<新>: で、自分の ID を自分で
-	 * 付け替えるのが主用途である。名乗った ID をそのまま差出人にすると、
-	 * 付け替えた直後に旧 ID の発言を 1 件だけ新たに積むことになる。
-	 * postSystemMessage は connectors を見ずに messages へ素通しするので、
-	 * store.mjs が挙げる失敗形「発言は見えるのに参加者一覧にいない」を
-	 * rename 自身の手で作ってしまう。previewRename(旧 ID) も 1 件返すため、
-	 * 実体の無い旧 ID をもう一度 rename できる状態になる
-	 * (レビュー #22 medium 5。実測で再現した)。
-	 */
-	const noticeFrom = byConnectorId === from ? to : byConnectorId;
-	postSystemMessage(
-		DEFAULT_ROOM,
-		noticeFrom,
-		'archive',
-		`${nowJst().slice(0, 16)} に ${noticeFrom} が 参加者 ${from} を ${to} に${merged ? 'まとめた' : '付け替えた'}`
-	);
-	broadcastPresence();
-
-	sendJson(res, 200, { from, to, merged, ...result });
-}
-
-/**
  * 管理者トークンの発行・一覧・取り消し (i261124-02)。
  *
  * 本文は { action: 'new' | 'list' | 'revoke', name, remote }。値は new の応答でだけ返す。
@@ -957,6 +560,12 @@ async function handleAdminTokens(req, res) {
 	}
 }
 
+/**
+ * プロセスを終える。再起動するかどうかは終了コードで決まる。
+ *
+ * 既定を 1 (再起動される側)にしているのは、取り違えたときの被害が小さいため。
+ * 0 で止めてしまうと、動かし直すのに管理者権限が要る。
+ */
 async function handleExit(req, res) {
 	/*
 	 * POST だけで受ける。

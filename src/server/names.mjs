@@ -27,7 +27,7 @@ const HINT =
 /**
  * 本番で使えない名前なら、断る理由を返す。使えるなら null。
  *
- * 例外にせず理由を返すのは、投げる型 (BadRequest)が server.mjs 側にあるため。
+ * 例外にせず理由を返すのは、投げる型 (BadRequest)が validate.mjs 側にあるため。
  * ここは判定だけを持ち、HTTP の都合を知らない。
  *
  * @param {string|null} connectorId 名乗ってきた ID

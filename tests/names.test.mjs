@@ -92,17 +92,23 @@ test('断る頭は test- と sandbox- である', () => {
  * 手で消すことになった (レビュー #21 medium 9、i260912-01)。
  */
 test('外から繋ぐ口はすべて判定を通る', () => {
-	const src = readFileSync(join(here, '..', 'src', 'server', 'server.mjs'), 'utf8');
+	// i261216-01: 改名の口は handlers-archive.mjs へ移した。両方の原文を見る
+	const readSrc = (file) => readFileSync(join(here, '..', 'src', 'server', file), 'utf8');
 
 	/** 関数の本体を、次の「行頭の }」までで切り出す */
-	const bodyOf = (name) => {
+	const bodyOf = (src, name) => {
 		const start = src.indexOf(`function ${name}(`);
 		assert.ok(start >= 0, `${name} が見つからない`);
 		const end = src.indexOf('\n}', start);
 		return src.slice(start, end);
 	};
 
+	const serverSrc = readSrc('server.mjs');
 	for (const name of ['handleJoin', 'handleSay', 'handlePoll', 'handleLeave', 'handleEvents']) {
-		assert.ok(bodyOf(name).includes('rejectTestNames'), `${name} が判定を通っていない`);
+		assert.ok(bodyOf(serverSrc, name).includes('rejectTestNames'), `${name} が判定を通っていない`);
 	}
+	assert.ok(
+		bodyOf(readSrc('handlers-archive.mjs'), 'handleRename').includes('rejectTestNames'),
+		'handleRename が判定を通っていない'
+	);
 });
