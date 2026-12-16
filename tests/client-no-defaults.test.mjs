@@ -14,7 +14,7 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -135,7 +135,11 @@ describe('環境変数では渡せない', () => {
 		 * プロセス一覧に出てしまうため、環境変数でも渡せるようにした。接続先・名乗る ID・
 		 * ルームには広げない。
 		 */
-		const clientSrc = readFileSync(CLIENT, 'utf8');
+		// i261216-01: chat.mjs は役目ごとに分けた。chat- で始まる 5 本を全部読む
+		const clientDir = dirname(CLIENT);
+		const clientFiles = readdirSync(clientDir).filter((f) => /^chat(-[a-z]+)?\.mjs$/.test(f));
+		assert.ok(clientFiles.length >= 5, `chat 系のファイルが足りない: ${clientFiles.join(' ')}`);
+		const clientSrc = clientFiles.map((f) => readFileSync(join(clientDir, f), 'utf8')).join('\n');
 		const optionsSrc = readFileSync(OPTIONS_SRC, 'utf8');
 		const others = /process\.env\.AICHAT_(?!ADMIN_TOKEN\b)/;
 		assert.doesNotMatch(clientSrc, others, 'chat.mjs が AICHAT_ 系の環境変数を読んでいる');
