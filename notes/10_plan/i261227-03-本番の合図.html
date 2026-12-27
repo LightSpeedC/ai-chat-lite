@@ -661,14 +661,15 @@ footer a {
 <section class="ch09" id="ch09">
 	<h1>ほかの作業との関係と、確かめていないこと</h1>
 	<h2>i261227-07 (在席の色) の段 1</h2>
-	<p>別の PC のセッションが、2026-12-27 に枝で実装した (chat の発言 m261227-1h・m261227-1w)。変えたのは、<code>src/server/</code> の <code>config</code>・<code>handlers-archive</code>・<code>presence</code>・<code>server</code>・<code>store</code>・<code>time</code>、<code>src/web/</code> の <code>css/chat.css</code>・<code>index.html</code>・<code>js/activity.js</code>・<code>js/chat.js</code>・<code>js/stale.js</code>、<code>tests/</code> の <code>presence-activity</code>・<code>presence</code>・<code>server</code>・<code>stale</code>・<code>store</code>・<code>web-activity</code>、CHAT-USAGE、設計書である。DB の形と CLI は変えていない。</p>
-	<p>12/27 14:05 の時点では事後レビュー中で、develop には入っていない。枝もリモートに無く、<strong>どの行を変えたかは未確認である。</strong>枝が push されたら、下の表を行の単位で見直す。develop へ入れる時刻は、ai-chat-lite ルームで相談する。</p>
+	<p>別の PC のセッションが、2026-12-27 に枝で実装した (chat の発言 m261227-1h・m261227-1w)。変えたのは、<code>src/server/</code> の <code>config</code>・<code>handlers-archive</code>・<code>presence</code>・<code>server</code>・<code>store</code>・<code>time</code>、<code>src/web/</code> の <code>css/chat.css</code>・<code>index.html</code>・<code>js/activity.js</code>・<code>js/chat.js</code>・<code>js/stale.js</code>、<code>tests/</code> の <code>presence-activity</code>・<code>presence</code>・<code>server</code>・<code>stale</code>・<code>store</code>・<code>web-activity</code>、CHAT-USAGE、設計書、README である。DB の形・CLI・<code>tools/</code>・<code>deploy/</code> は変えていない。</p>
+	<p>12/27 15:02 に、枝 <code>claude-i261227-07</code> (334a1a1) と develop の差分を読んで、下の表を確かめた。この時点では、まだ develop に入っていない。develop へ入れる時刻は、ai-chat-lite ルームで相談する。</p>
+	<p><strong>控えが読む 5 つのファイルへの影響は、差分を読んだ範囲では無い。</strong><code>config.mjs</code> は値を 2 つ足し (97 行の後の <code>WORKING_MS</code>・<code>STARTUP_QUIET_MS</code>)、<code>time.mjs</code> は <code>jstBefore()</code> に省ける引数を 1 つ足しただけである。控えが頼る 4 つの名前は変わらず、import も増えていない。<code>backup</code>・<code>maintenance</code>・<code>log</code> は変えていない。取り込むときは、それでも 6 章の手順で確かめる。</p>
 	<div class="tablewrap">
 	<table>
 		<thead><tr><th>作るもの</th><th>重なる所</th><th>順</th></tr></thead>
 		<tbody>
 			<tr><td>place</td><td>無い。新しいファイルだけ</td><td>いつ入れてもよい</td></tr>
-			<tr><td>77-A</td><td><code>config.mjs</code> (<code>place.mjs</code> を読む所と、<code>DATA_DIR</code>・<code>IS_TEST</code> の置き換え)。<code>store.mjs</code> の先頭 (<code>mkdirSync</code> の前に数行)。設計書の環境変数の表と起動の手順</td><td>この 3 つは段 1 が develop に入るまで待つ。ほかは待たずに枝で進める (下の一覧)</td></tr>
+			<tr><td>77-A</td><td>同じファイルだが、行は離れている。<code>config.mjs</code> は、77-A が 26〜54 行の付近と先頭の import、相手が 97 行の後。<code>store.mjs</code> は、77-A が先頭 (11 行の <code>mkdirSync</code> の前)、相手が 181 行より後。設計書は、77-A が環境変数の表 (2363・2378 行) と起動の手順 (3019 行) で、相手は同じ手順の表の 3023 行を変えた。README は、77-A が 608 行の付近、相手が 705 行</td><td><code>config.mjs</code>・<code>store.mjs</code>・設計書は、段 1 が develop に入るまで待つ。競合は小さい見込み。ほかは待たずに枝で進める (下の一覧)</td></tr>
 			<tr><td>77-A の案 D (<code>tests/helpers/</code>)</td><td><code>presence</code>・<code>server</code>・<code>store</code> の試験が <code>prepareTestDb()</code> を呼んでいる。<code>stale</code> は置き場を使わない</td><td>段 1 の後に入れる</td></tr>
 			<tr><td>76-B</td><td>多い。i261227-02 の計画の 8 章に書いた</td><td>段 1 の後に始める</td></tr>
 		</tbody>

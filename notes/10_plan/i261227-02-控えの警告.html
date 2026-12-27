@@ -576,22 +576,26 @@ footer a {
 		<li>戻すときは、後に入れたものから戻す。<code>place.mjs</code> は最後にする。</li>
 	</ol>
 	<h2>i261227-07 (在席の色) の段 1 と重なる所</h2>
-	<p>別の PC のセッションが、2026-12-27 に枝で実装した (chat の発言 m261227-1h・m261227-1w)。変えたファイルの一覧は、i261227-03 の計画の 9 章に書いた。12/27 14:05 の時点では develop に入っておらず、枝もリモートに無いので、<strong>どの行を変えたかは未確認である。</strong>下の表は、変えたファイルの名前で突き合わせたもの。</p>
+	<p>別の PC のセッションが、2026-12-27 に枝で実装した (chat の発言 m261227-1h・m261227-1w)。変えたファイルの一覧は、i261227-03 の計画の 9 章に書いた。下の表は、12/27 15:02 に、枝 <code>claude-i261227-07</code> (334a1a1) と develop の差分を読んで確かめた。この時点では、まだ develop に入っていない。</p>
 	<div class="tablewrap">
 	<table>
-		<thead><tr><th>ファイル</th><th>76-B が触る箇所</th></tr></thead>
+		<thead><tr><th>ファイル</th><th>76-B が触る箇所</th><th>段 1 が変えた所</th></tr></thead>
 		<tbody>
-			<tr><td><code>server.mjs</code></td><td><code>handleJoin</code>・<code>handleSay</code> (手がかり)、<code>handleEvents</code> (SSE の <code>backup</code>)、<code>stopServers</code> (見張りを止める)</td></tr>
-			<tr><td><code>store.mjs</code></td><td>発言した ID の区分を引く関数を足す見込み。今は、区分を引くだけの関数が見当たらない</td></tr>
-			<tr><td><code>time.mjs</code></td><td>変えない。<code>jstTodayMidnight()</code> を使うので、段 1 で意味が変わっていないかを見る</td></tr>
-			<tr><td><code>config.mjs</code></td><td>ほとんど変えない見込み。<code>ROOT</code> と <code>DATA_DIR</code> を使う</td></tr>
-			<tr><td><code>index.html</code>・<code>css/chat.css</code>・<code>js/chat.js</code></td><td>帯の HTML・色・SSE の受け口</td></tr>
-			<tr><td><code>server.test.mjs</code>・<code>store.test.mjs</code></td><td>手がかりと、区分を引く関数の試験。新しい試験は、できるだけ別のファイルに書く</td></tr>
-			<tr><td>CHAT-USAGE・設計書</td><td>下の「一緒に直す資料」の箇所</td></tr>
+			<tr><td><code>server.mjs</code></td><td><code>handleJoin</code>・<code>handleSay</code> (手がかり)、<code>handleEvents</code> (SSE の <code>backup</code>)、<code>stopServers</code> (見張りを止める)</td><td><code>handleJoin</code>・<code>handleSay</code>・<code>handleEvents</code>・<code>startSweeping</code> など。<code>stopServers</code> は変えていない</td></tr>
+			<tr><td><code>index.html</code>・<code>css/chat.css</code>・<code>js/chat.js</code></td><td>帯の HTML・色・SSE の受け口</td><td>参加者の一覧・凡例・印の色・履歴の取り方。帯 (<code>#banner</code>) と SSE の受け口は変えていない</td></tr>
+			<tr><td><code>server.test.mjs</code></td><td>手がかりの試験。できるだけ別のファイルに書く</td><td>オフラインの見回りの試験</td></tr>
+			<tr><td>CHAT-USAGE・設計書</td><td>下の「一緒に直す資料」の箇所</td><td>在席の説明・<code>/api/history</code>・画面に出さない行</td></tr>
+			<tr><td><code>store.mjs</code>・<code>time.mjs</code>・<code>config.mjs</code></td><td>変えずに済む見込み。使うだけ</td><td><code>getFiltered()</code> に <code>exclude</code>・<code>beforeSeq</code> が増えた (省けば今までどおり)。<code>jstTodayMidnight()</code>・<code>ROOT</code>・<code>DATA_DIR</code> は変わらない</td></tr>
 		</tbody>
 	</table>
 	</div>
 	<p>重ならないのは、<code>place.mjs</code>・<code>backup-watch.mjs</code> (どちらも新規) と <code>main.mjs</code> である。この計画の行番号は、段 1 が入るとずれる。始める前に取り直す。</p>
+	<p>段 1 の中身から、76-B の作りで気をつけることは次のとおり。</p>
+	<ul>
+		<li><strong>発言した人の区分は、段 1 の後の <code>handleSay</code> がすでに引いている。</strong><code>getConnector()</code> (<code>store.mjs</code> 445 行) の <code>connector_role</code> で、手がかりにもこれを使う。引く関数は足さない。</li>
+		<li><strong><code>human</code> の <code>join</code> は、<code>/api/join</code> が呼ばれたことで数え、<code>public</code> の <code>join</code> の行では数えない。</strong>段 1 からは、画面の自動の繋ぎ直しでも、オフラインの記録の後なら「接続が戻りました」の <code>join</code> の行が積まれる。行で数えると、席にいない人を「いる」と誤る。</li>
+		<li>段 1 の後は、画面に <code>join</code>・<code>leave</code> の行が出なくなる。76-B の <code>notice</code> は隠れない (<code>stale.js</code> の <code>HIDDEN_KINDS</code> は <code>join</code> と <code>leave</code> だけ)。</li>
+	</ul>
 	<h2>一緒に直す資料</h2>
 	<ul>
 		<li><code>CHAT-USAGE</code>: <code>notice</code> の扱い (507・526 行)。</li>
