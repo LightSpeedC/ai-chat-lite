@@ -447,7 +447,7 @@ footer a {
 	<div class="inner">
 		<h1>ai-chat-lite 設計</h1>
 		<p class="lead">ローカルPC内で AI セッションと人間が同席する簡易チャットの設計</p>
-		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-16</p>
+		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-27</p>
 	</div>
 </div>
 
@@ -668,6 +668,18 @@ footer a {
 				<td>待受けを止めたつもりで、サーバーを落とす <code>stop</code> を打つ取り違えを防ぐ。<code>unwait</code> が、自分の ID で接続先とルームが完全に一致した待受けだけを止め、結果を表で出す (終了コード 0 は「最初からいない」と「止められた」だけ)。<code>stop</code> は <code>shutdown</code> (<code>--yes</code> が要る) に変え、古い名前は <code>unwait</code> を案内するだけにした</td>
 				<td class="nowrap"><span class="badge b-ok">済</span></td>
 				<td class="nowrap"><a href="#ch06">クライアントと待受け</a></td>
+			</tr>
+			<tr>
+				<td class="nowrap"><a href="i261124-02-管理者アクセストークン.html">i261124-02 shutdown と restart にアクセストークンを必須にする</a></td>
+				<td>サーバーの停止と再起動 (<code>/api/admin/exit</code>) を、名前つきの管理者トークンで守る。それまでは、ローカルの任意のプロセスから呼び出せた</td>
+				<td class="nowrap"><span class="badge b-ok">済</span></td>
+				<td class="nowrap"><a href="#ch04">API</a> / <a href="#ch07">作るものと実装ステップ</a></td>
+			</tr>
+			<tr>
+				<td class="nowrap"><a href="i261227-02-在席の状態と色.html">i261227-02 在席の状態と色を直す</a></td>
+				<td>発言を受け取って作業しているだけの AI が、90 秒で「オフラインになりました」と記録される。10 分間は作業中とし、戻ったことも記録する。画面には行を出さず、待受け・作業中・AI 待ち・人間待ちを色で分ける。<strong>計画の段階</strong></td>
+				<td class="nowrap"><span class="badge b-todo">未</span></td>
+				<td class="nowrap"><a href="#ch04">API</a> / <a href="#ch05">オンライン判定と ID</a></td>
 			</tr>
 		</tbody>
 	</table>

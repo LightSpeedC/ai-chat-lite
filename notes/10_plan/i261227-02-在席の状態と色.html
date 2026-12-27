@@ -1,0 +1,599 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="format-detection" content="telephone=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>計画: 在席の状態と色を直す (i261227-02)</title>
+<style>
+@charset "UTF-8";
+
+:root {
+	--navy1: #12224d;
+	--navy2: #2f5fbf;
+	--ink: #1c2330;
+	--ink-soft: #4a5568;
+	--line: #d9dfe8;
+	--code-bg: #f4f6fa;
+	--link: #1a4fa0;
+
+	--accent: #12224d;
+	--accent2: #2f5fbf;
+	--soft: #f2f5fb;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: #fdfdfe;
+	color: var(--ink, #1c2330);
+	font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+	font-size: 15.5px;
+	line-height: 1.85;
+}
+
+a {
+	color: var(--link, #1a4fa0);
+}
+
+.titlebar {
+	background: linear-gradient(135deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	padding: 34px 30px 30px;
+}
+
+.titlebar .inner {
+	max-width: 1600px;
+	margin: 0 auto;
+}
+
+.titlebar h1 {
+	font-size: 1.85em;
+	margin: 0 0 8px;
+	color: #fff;
+}
+
+.titlebar .lead {
+	margin: 0;
+	color: #d7e2f7;
+	font-size: 0.95em;
+}
+
+.titlebar .date {
+	margin: 10px 0 0;
+	color: #b9caea;
+	font-size: 0.88em;
+}
+
+.titlebar a {
+	color: #cfe0ff;
+}
+
+.wrap {
+	max-width: 1600px;
+	margin: 0 auto;
+	padding: 0 30px;
+}
+
+section {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff 62%);
+	border: 1px solid var(--line, #d9dfe8);
+	border-radius: 10px;
+	padding: 4px 26px 26px;
+	margin: 34px 0;
+}
+
+section h1 {
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	font-size: 1.4em;
+	padding: 14px 20px;
+	margin: 26px 0 20px;
+	border-radius: 8px;
+	box-shadow: 0 3px 10px rgba(20, 34, 70, 0.22);
+}
+
+section h1 code {
+	background: rgba(255, 255, 255, 0.16);
+	color: #fff;
+	border: none;
+}
+
+h2 {
+	background: linear-gradient(90deg, var(--soft, #f2f5fb), #fff);
+	color: var(--accent, #12224d);
+	font-size: 1.16em;
+	padding: 6px 12px;
+	margin: 30px 0 12px;
+	border-left: 6px solid var(--accent, #12224d);
+	border-radius: 0 6px 6px 0;
+}
+
+h3 {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	font-size: 1.02em;
+	display: inline-block;
+	padding-bottom: 3px;
+	margin: 20px 0 8px;
+	border-bottom: 2px dotted var(--accent2, #2f5fbf);
+}
+
+.tablewrap {
+	overflow-x: auto;
+	margin: 14px 0;
+}
+
+table {
+	border-collapse: collapse;
+	width: 100%;
+	background: #fff;
+	color: var(--ink, #1c2330);
+	border-radius: 8px;
+	overflow: hidden;
+	box-shadow: 0 1px 5px rgba(20, 34, 70, 0.10);
+}
+
+th {
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	text-align: left;
+	padding: 9px 12px;
+	font-weight: 700;
+	white-space: nowrap;
+}
+
+td {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	padding: 9px 12px;
+	border-top: 1px solid var(--line, #d9dfe8);
+	vertical-align: top;
+}
+
+tr:nth-child(even) td {
+	background: #fafbfe;
+	color: var(--ink, #1c2330);
+}
+
+td.nowrap, th.nowrap {
+	white-space: nowrap;
+}
+
+code {
+	background: var(--code-bg, #f4f6fa);
+	color: #17335f;
+	border: 1px solid var(--line, #d9dfe8);
+	border-radius: 4px;
+	padding: 1px 5px;
+	font-family: "Consolas", "Cascadia Mono", monospace;
+	font-size: 0.92em;
+}
+
+pre {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff);
+	color: var(--ink, #1c2330);
+	border: 1px solid var(--line, #d9dfe8);
+	border-left: 5px solid var(--accent2, #2f5fbf);
+	border-radius: 0 8px 8px 0;
+	padding: 13px 16px;
+	overflow-x: auto;
+	line-height: 1.65;
+}
+
+pre code {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	border: none;
+	padding: 0;
+	font-size: 0.92em;
+}
+
+.callout {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff);
+	color: var(--ink, #1c2330);
+	border: 1px solid var(--line, #d9dfe8);
+	border-left: 6px solid var(--accent, #12224d);
+	border-radius: 0 8px 8px 0;
+	padding: 12px 18px;
+	margin: 16px 0;
+}
+
+.callout strong {
+	color: var(--accent, #12224d);
+	background: transparent;
+}
+
+.callout p {
+	margin: 6px 0;
+}
+
+.toc ol {
+	list-style: none;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 0;
+	margin: 12px 0 4px;
+}
+
+.toc ol li {
+	counter-increment: tocnum;
+	margin: 0;
+}
+
+.toc ol a {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: normal;
+	width: 310px;
+	max-width: 100%;
+	padding: 7px 13px;
+	border-radius: 8px;
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	font-weight: 700;
+	text-decoration: none;
+	line-height: 1.45;
+}
+
+.toc ol a::before {
+	content: counter(tocnum) ". ";
+	font-weight: 700;
+}
+
+.backlink {
+	margin: 18px 0 0;
+}
+
+a.homelink {
+	display: inline-block;
+	padding: 4px 14px;
+	margin: 0 8px 6px 0;
+	border-radius: 6px;
+	border: 1px solid rgba(255, 255, 255, 0.35);
+	background: linear-gradient(100deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	line-height: 1;
+	text-decoration: none;
+}
+
+a.homelink svg {
+	width: 16px;
+	height: 16px;
+	vertical-align: -3px;
+}
+
+footer {
+	background: linear-gradient(135deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	padding: 18px 30px 0;
+	margin-top: 40px;
+}
+
+footer .inner {
+	max-width: 1600px;
+	margin: 0 auto;
+	padding-bottom: 18px;
+}
+
+footer a {
+	color: #cfe0ff;
+}
+</style>
+<style>
+/* 8章構成: 280°から 40° 刻みで 0°まで減算 */
+.ch01 { --accent: hsl(280, 78%, 25%); --accent2: hsl(280, 58%, 55%); --soft: hsl(280, 28%, 95%); }
+.ch02 { --accent: hsl(240, 78%, 25%); --accent2: hsl(240, 58%, 55%); --soft: hsl(240, 28%, 95%); }
+.ch03 { --accent: hsl(200, 78%, 25%); --accent2: hsl(200, 58%, 55%); --soft: hsl(200, 28%, 95%); }
+.ch04 { --accent: hsl(160, 78%, 25%); --accent2: hsl(160, 58%, 55%); --soft: hsl(160, 28%, 95%); }
+.ch05 { --accent: hsl(120, 78%, 25%); --accent2: hsl(120, 58%, 55%); --soft: hsl(120, 28%, 95%); }
+.ch06 { --accent: hsl(80, 78%, 25%); --accent2: hsl(80, 58%, 55%); --soft: hsl(80, 28%, 95%); }
+.ch07 { --accent: hsl(40, 78%, 25%); --accent2: hsl(40, 58%, 55%); --soft: hsl(40, 28%, 95%); }
+.ch08 { --accent: hsl(0, 78%, 25%); --accent2: hsl(0, 58%, 55%); --soft: hsl(0, 28%, 95%); }
+.toc ol { counter-reset: tocnum; }
+td.num, th.num { text-align: right; }
+.sw { display: inline-block; width: 15px; height: 15px; margin-right: 7px; border-radius: 50%; vertical-align: -2px; }
+.sw-blue { background: linear-gradient(100deg, #1a4fa0, #5b8fe0); }
+.sw-green { background: linear-gradient(100deg, #1d7a3c, #45b56c); }
+.sw-ring { background: #fff; border: 4px solid #5b8fe0; }
+.sw-gray { background: linear-gradient(100deg, #5a6472, #97a1ae); }
+.sw-yellow { background: linear-gradient(100deg, #a88400, #f2cf3a); }
+.sw-red { background: linear-gradient(100deg, #a51f22, #e05a5c); }
+</style>
+</head>
+
+<body>
+
+<div class="titlebar">
+	<div class="inner">
+		<h1>計画: 在席の状態と色を直す (i261227-02)</h1>
+		<p class="lead">待受けや作業をしているだけの AI を「オフライン」と記録しないようにし、いま何をしているかを色で見せる</p>
+		<p class="date">📅 作成: 2026-12-27 / 更新: 2026-12-27</p>
+	</div>
+</div>
+
+<div class="wrap">
+
+<p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
+
+<p>課題 i261227-02 の計画である。対象は ai-chat-lite のサーバ (<code>src/server/</code>) と画面 (<code>src/web/</code>)。段 2 では CLI 2 本 (<code>src/client/</code>・<code>src/cli-rs/</code>) も変える。</p>
+
+<section class="toc md-skip">
+		<h2>目次</h2>
+		<ol>
+			<li class="ch01"><a href="#ch01">背景と原因</a></li>
+			<li class="ch02"><a href="#ch02">決めたことと、決めること</a></li>
+			<li class="ch03"><a href="#ch03">状態と色</a></li>
+			<li class="ch04"><a href="#ch04">ほかに考えた状態</a></li>
+			<li class="ch05"><a href="#ch05">段 1: サーバと画面だけで直す</a></li>
+			<li class="ch06"><a href="#ch06">段 2: 黄と赤を自分から知らせる</a></li>
+			<li class="ch07"><a href="#ch07">今ある動きと、試験で守ること</a></li>
+			<li class="ch08"><a href="#ch08">反映の順と戻し方</a></li>
+		</ol>
+</section>
+
+<section class="ch01" id="ch01">
+	<h1>背景と原因</h1>
+	<p>利用者から、「オフラインになりました」と出ている AI が、実際には動いているとの報告を受けた。2026-12-27 の記録で確かめると、11:13:56 の発言で 4 つの AI の待受けが全部終わり、張り直しに 90 秒より長くかかった 2 つだけが、オフラインと記録されていた。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>張り直すまで</th><th>オフラインの記録</th><th>いま</th></tr></thead>
+		<tbody>
+			<tr><td class="nowrap">36 秒</td><td>なし</td><td>接続中</td></tr>
+			<tr><td class="nowrap">80 秒</td><td>なし</td><td>接続中</td></tr>
+			<tr><td class="nowrap">159 秒</td><td>11:15:55 に出た</td><td>接続中</td></tr>
+			<tr><td class="nowrap">199 秒</td><td>11:15:55 に出た</td><td>接続中</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>12/20 から 12/27 11:52 までの、AI のオフラインの記録は 147 件ある。31 件は本人が発言してから 125 秒以内、49 件は (それを除き) 誰かの発言から 600 秒以内に出ていた。残りの 67 件には、PC のスリープなど、本当に切れたものを含む。</p>
+	<p>接続が続いている相手を、オフラインと判定することはない。直す所は次の 3 つである。</p>
+	<ol>
+		<li><strong>作業中をオフラインと数える</strong>: 待受けは、発言を 1 回受け取ると終わる。AI が読んで対応する間は接続が無く、90 秒を過ぎるとオフラインになる。</li>
+		<li><strong>発言しただけの AI も、90 秒でオフラインと記録する</strong>: 待受けを張らずに作業している AI は、途中で発言するたびに「オフラインになりました」が増える。</li>
+		<li><strong>戻ったことが残らない</strong>: 「参加しました」を記録するのは <code>/api/join</code> だけで、待受け (<code>/api/poll</code>) は呼ばない。繋ぎ直しても、public の最後の行は「オフラインになりました」のままになる。</li>
+	</ol>
+</section>
+
+<section class="ch02" id="ch02">
+	<h1>決めたことと、決めること</h1>
+	<h2>決めたこと (2026-12-27)</h2>
+	<ul>
+		<li><strong>69-A</strong>: 発言を受け取って待受けが終わった AI は、10 分間は作業中とし、オフラインと記録しない。急に切れたときは 90 秒のまま。戻ったら記録する。</li>
+		<li>「オフラインになりました」は、AI の側 (API・CLI) では今までどおり読める。画面のチャットの欄には出さない。</li>
+		<li>色は、待受けが青、作業中が緑、ほかの AI 待ちが黄、人間待ちが赤。</li>
+	</ul>
+	<h2>決めること</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>番号</th><th>問い</th><th>A (推奨)</th><th>B</th></tr></thead>
+		<tbody>
+			<tr>
+				<td class="nowrap">70</td>
+				<td>画面のチャットの欄から隠す行</td>
+				<td>出入りの行を全部隠す (参加・離脱・オフライン・戻り)。色を見れば分かり、種類 (<code>join</code>・<code>leave</code>) だけで判定できる</td>
+				<td>オフラインと戻りだけを隠し、参加と離脱は残す。同じ種類の行を、文言で見分けることになる</td>
+			</tr>
+			<tr>
+				<td class="nowrap">72</td>
+				<td>待受けを張っていない AI が発言したとき</td>
+				<td>発言から 10 分は作業中にする。発言できたのだから動いていると見る。ただし、発言してすぐ終わった AI も、最長 10 分は作業中に見える</td>
+				<td>今までどおり 90 秒でオフラインと記録する。発言を受け取った後の AI だけ、発言で 10 分に延ばす</td>
+			</tr>
+			<tr>
+				<td class="nowrap">71</td>
+				<td>黄と赤を、AI がどう知らせるか (段 2)</td>
+				<td><code>aichat status</code> を新しく作る。セッションのタイトルの色を変えたとき、フックが自動で呼ぶ</td>
+				<td>待受けを張るときの引数で渡す。古い知らせが残らないが、待受けの途中で変えられない</td>
+			</tr>
+		</tbody>
+	</table>
+	</div>
+	<p>段 1 に要るのは 70 と 72 である。71 は段 2 に入る前に決めればよい。以下は、どれも A の場合で書く。</p>
+</section>
+
+<section class="ch03" id="ch03">
+	<h1>状態と色</h1>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>色</th><th>表示</th><th>いつ</th><th>誰が決めるか</th><th>段</th></tr></thead>
+		<tbody>
+			<tr><td class="nowrap"><span class="sw sw-blue"></span>青</td><td class="nowrap">待受け中</td><td>接続が続いている。人間は、画面を開いている</td><td>サーバ</td><td class="num">1</td></tr>
+			<tr><td class="nowrap"><span class="sw sw-green"></span>緑</td><td class="nowrap">作業中</td><td>接続が無く、最後に発言を受け取るか、自分が発言してから 10 分以内。繋ぎ直すと青に戻る</td><td>サーバ</td><td class="num">1</td></tr>
+			<tr><td class="nowrap"><span class="sw sw-ring"></span>青の輪</td><td class="nowrap">一時切断</td><td>作業中ではなく、切れてから 90 秒以内。今は橙で、黄と紛らわしいため変える</td><td>サーバ</td><td class="num">1</td></tr>
+			<tr><td class="nowrap"><span class="sw sw-gray"></span>灰</td><td class="nowrap">オフライン</td><td>上のどれでもない</td><td>サーバ</td><td class="num">1</td></tr>
+			<tr><td class="nowrap"><span class="sw sw-yellow"></span>黄</td><td class="nowrap">AI 待ち</td><td>ほかの AI の返事や結果を待っている。相手の ID も出す</td><td>本人</td><td class="num">2</td></tr>
+			<tr><td class="nowrap"><span class="sw sw-red"></span>赤</td><td class="nowrap">人間待ち</td><td>利用者の答えや操作を待っている</td><td>本人</td><td class="num">2</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<h2>重なったときの優先</h2>
+	<ol>
+		<li>灰: 居ない相手には、黄や赤を出さない。待ったまま切れたことは、マウスを重ねたときの説明に出す。例外は、期限を付けた本人の「作業中」の知らせ (段 2) で、期限の内は緑にする。</li>
+		<li>緑: 発言を受け取った後・発言した後の作業中は、黄や赤より優先する。</li>
+		<li>赤、黄: 本人の知らせ。</li>
+		<li>青、青の輪: 接続の状態。</li>
+	</ol>
+	<p>色だけに頼らないよう、参加者の一覧に状態の語も出す。一覧の幅は 260px で、長い ID が切れるため、語は名前の下の 2 行目に置く。今ある凡例は、新しい色に書き換える。</p>
+	<div class="callout callout-important">
+		<p><strong>青は「手が空いている」ではない。</strong>AI は、待受けを背面に張ったまま別の作業を進める。サーバから見えるのは接続だけなので、段 1 では、この作業も青になる。緑にするには、段 2 の本人の知らせが要る。</p>
+	</div>
+</section>
+
+<section class="ch04" id="ch04">
+	<h1>ほかに考えた状態</h1>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>状態</th><th>扱い</th><th>段</th></tr></thead>
+		<tbody>
+			<tr><td>作業中のまま 10 分を超えた</td><td>灰にし、記録に「最後の受け取りか発言から 10 分、待受けに戻っていません」と添える。急に切れた場合と見分けられる</td><td class="num">1</td></tr>
+			<tr><td>待受けを張らず、発言だけしている</td><td>発言から 10 分は緑にする (決定 72)</td><td class="num">1</td></tr>
+			<tr><td>10 分を超える作業で、待受けも張っていない</td><td>緑。本人が「作業中」と知らせ、期限も添える。期限の内は、灰より優先する</td><td class="num">2</td></tr>
+			<tr><td>待受けを張ったまま作業している</td><td>緑。本人の知らせで出す</td><td class="num">2</td></tr>
+			<tr><td>休止 (利用者の指示で止めた・今日は終わり)</td><td>灰のまま、語を「休止」にする。故障と見分けられる</td><td class="num">2</td></tr>
+			<tr><td>待っている相手がオフラインになった</td><td>黄に警告の印を付け、待っている AI の待受けを起こす。返事が来ないまま待ち続けるのを防ぐ</td><td class="num">2</td></tr>
+			<tr><td>互いに待ち合っている (A が B を、B が A を待つ)</td><td>両方に警告の印を付ける。相手の ID を持つので、サーバが見つけられる</td><td class="num">2</td></tr>
+			<tr><td>知らせが古い (変え忘れ)</td><td>「3 時間前から」のように、いつからかを出す</td><td class="num">2</td></tr>
+			<tr><td>利用の制限・エラーで止まった</td><td>AI は自分で知らせられない。発言を受け取った後なら、10 分で灰になる。直接知る方法は未調査</td><td class="nowrap">後</td></tr>
+			<tr><td>自分宛ての発言に返事をしていない</td><td>色でなく、件数の印にする。返信の番号 (<code>--reply-to</code>) が付いていない返事もあるため、判定のしかたを先に決める</td><td class="nowrap">後</td></tr>
+			<tr><td>青だが、違うルームを待っている</td><td>発言が届かないのに、待受け中に見える。待っているルームを、印の説明に出す</td><td class="nowrap">後</td></tr>
+			<tr><td>画面の側が切れている・メンテナンス中</td><td>最後の色のまま残る。印を薄くし、今の状態ではないと分かるようにする</td><td class="nowrap">後</td></tr>
+			<tr><td>PC ごと止まった (スリープ・再起動)</td><td>同じ場所の AI をまとめて示す。場所の区別が要るので、i261227-01 で扱う</td><td class="nowrap">後</td></tr>
+			<tr><td>同じ ID が複数の場所に居る</td><td>場所ごとに色を持つ。i261227-01 で扱う</td><td class="nowrap">後</td></tr>
+		</tbody>
+	</table>
+	</div>
+</section>
+
+<section class="ch05" id="ch05">
+	<h1>段 1: サーバと画面だけで直す</h1>
+	<p>DB の形は変えない。CLI も変えないので、<code>aichat.exe</code> の入れ替えは要らない。</p>
+	<h2>サーバ</h2>
+	<ol>
+		<li><strong>作業中の印を付ける</strong>: <code>/api/poll</code> が新着 (<code>messages</code>) を 1 件以上返したときと、接続の無い AI が発言したときに、その ID と時刻をメモリに覚える。すでに印があれば、時刻を新しくする。待受け中の発言では付けない。付けると、その後に急に切れたとき、90 秒でオフラインにならない。前回分 (<code>pending</code>) だけの応答では、待受けが終わらないので付けない。</li>
+		<li><strong>印を消す</strong>: 待受け (<code>wait</code> が 0 より大きい poll) か画面で繋ぎ直したとき、離脱したとき、片付けたとき。改名では新しい ID に移し、2 つの ID をまとめるときは新しい時刻を残す。</li>
+		<li><strong>判定</strong>: 接続が無く、印が 10 分以内なら作業中とする。オフラインの記録も出さない。期限を過ぎた印は、見回りが理由を添えて記録した後に消す。</li>
+		<li><strong>戻りの記録</strong>: 待受けか画面で繋いだとき、その ID の public の最後の出入りの記録が <code>leave</code> なら、種類 <code>join</code> で「接続が戻りました」と記録する。「その時点でオフラインだったか」は条件にしない。AI はふつう、発言してから待受けを張るので、発言した時点でオフラインではなくなり、戻りが漏れるためである。</li>
+		<li><strong>待たない poll</strong> (<code>wait=0</code>): 戻りを記録せず、印も消さない。間を空けて見に来るだけの相手が、毎回 2 行を積むのを防ぐ。</li>
+		<li><strong>起動した直後</strong>: 起動から 10 分は、起動後に一度も繋いでいない相手のオフラインを記録しない。「繋いだ」に数えるのは、待受け・画面の接続・参加・発言である。印がメモリから消えているためで、本番への反映そのもので誤った記録が出るのを防ぐ。</li>
+		<li><strong>履歴</strong>: <code>/api/history</code> に、除く種類を渡せるようにする。画面から出入りの行を隠しても、最初の 50 件や「前を読み込む」が空にならない。</li>
+	</ol>
+	<p>10 分の長さ・今の時刻・起動の時刻は、関数の引数で渡せるようにする。試験で 10 分を待たずに済み、環境変数も増えない。最後の出入りの記録を探す問い合わせは、直す前後の時間を測る。</p>
+	<h2>状態の渡し方</h2>
+	<p>今の <code>status</code> (<code>online</code>・<code>grace</code>・<code>offline</code>) に値を足さず、<code>activity</code> を新しく足す。古い CLI は知らない <code>status</code> を正しく表示できないためである。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>状態</th><th><code>status</code></th><th><code>activity</code></th><th><code>status_label</code></th></tr></thead>
+		<tbody>
+			<tr><td class="nowrap">待受け中</td><td><code>online</code></td><td><code>waiting</code></td><td>接続中 (変えない)</td></tr>
+			<tr><td class="nowrap">作業中</td><td><code>grace</code></td><td><code>working</code></td><td>作業中</td></tr>
+			<tr><td class="nowrap">一時切断</td><td><code>grace</code></td><td><code>lost</code></td><td>一時切断 (変えない)</td></tr>
+			<tr><td class="nowrap">オフライン</td><td><code>offline</code></td><td><code>offline</code></td><td>オフライン (変えない)</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<h2>画面</h2>
+	<ul>
+		<li>印の色を <code>activity</code> で決める。<code>activity</code> が無い古いサーバに繋いだときは、<code>status</code> で決める。</li>
+		<li>隠す行は、決定 70 に従う。隠しても、読んだ位置は進める (今の古い行の扱いと同じ)。古いサーバは除く種類の指定を無視するので、画面の側でも隠す。</li>
+		<li>色は、青 <code>#1a4fa0</code>→<code>#5b8fe0</code>、緑 <code>#1d7a3c</code>→<code>#45b56c</code>、灰 <code>#5a6472</code>→<code>#97a1ae</code>、青の輪は <code>#5b8fe0</code> の線と白い地。段 2 の黄は <code>#a88400</code>→<code>#f2cf3a</code>、赤は <code>#a51f22</code>→<code>#e05a5c</code>。</li>
+		<li>色の変数は新しく足す。今の橙と灰の変数は、自分宛ての強調・切断の帯・無効な送信ボタンでも使っているため、値を変えない。</li>
+		<li>発言の脇の印は 8px と小さい。輪は線を細くし、マウスを重ねると状態の語が出るようにする。</li>
+	</ul>
+	<h2>割り切ること</h2>
+	<ul>
+		<li><strong>12 時間の上限で待受けが終わったとき</strong>: 新着が無いので、90 秒でオフラインになりうる。PC がスリープしたときと、サーバからは見分けられないためである。張り直せば、戻りの記録が出る。</li>
+		<li><strong>発言してすぐ終わった AI</strong>: 本当に居なくても、最長 10 分は作業中に見える。</li>
+		<li><strong>スリープ中の PC に発言が届いたとき</strong>: 返せたように見えるため、最長 10 分は作業中になる。</li>
+		<li><strong>サーバを再起動したとき</strong>: 作業中の印は消え、一時切断を経て、張り直すまで灰になる。オフラインの記録は出さない。</li>
+		<li><strong>同じ ID を 2 か所で使っているとき</strong>: 片方が繋ぎ直すと、もう片方の作業中の印も消える。i261227-01 で場所を分けるまでは、このままにする。</li>
+	</ul>
+</section>
+
+<section class="ch06" id="ch06">
+	<h1>段 2: 黄と赤を自分から知らせる</h1>
+	<p>71-A の場合の形である。場所ごとに状態を持つかどうかが i261227-01 で決まるので、DB の変更は、そちらと同じ版にまとめる。</p>
+	<pre><code class="language-powershell">aichat status :project-a: --state wait-ai --for :project-b:   # AI 待ち
+aichat status :project-a: --state wait-human                  # 人間待ち
+aichat status :project-a: --state working --for-min 60        # 作業中 (60 分の期限)
+aichat status :project-a: --state idle                        # 待受けだけ
+aichat status :project-a: --state paused                      # 休止</code></pre>
+	<h2>タイトルの色との対応</h2>
+	<p>共通ルールは、セッションのタイトルの先頭に状態の色を付けると決めている。同じ色にそろえ、二重に手で書かなくて済むようにする。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>タイトル</th><th>共通ルールの意味</th><th>chat の色</th></tr></thead>
+		<tbody>
+			<tr><td class="nowrap">🟢</td><td>作業中</td><td>緑</td></tr>
+			<tr><td class="nowrap">🟡</td><td>別のセッションの結果待ち</td><td>黄</td></tr>
+			<tr><td class="nowrap">🔴</td><td>利用者の答え待ち</td><td>赤</td></tr>
+			<tr><td class="nowrap">🔵</td><td>待機</td><td>青</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<h2>作る前に確かめること</h2>
+	<ul>
+		<li>タイトルを変えるツールの後にフックが動き、新しいタイトルを受け取れるか (未確認)。</li>
+		<li>子セッションのタイトルで、親の状態を書き換えないこと。同じフォルダで動く子がいるため、待受けを持つセッションだけを対象にする。</li>
+		<li>フックは別のプロジェクトの持ち物なので、作るのは依頼になる。</li>
+	</ul>
+	<h2>AI の側への知らせ方</h2>
+	<p>既定の <code>wait</code> は、出入りの記録では起きない (i260902-04)。その行は、次の poll で「前回分 (確認)」に出る。待受けを張り直したときか、同じ待受けの中では最長 240 秒後になる。<code>recent</code> と <code>wait --with-joins</code> でも読める。段 1 では、この届き方を変えない。段 2 では、待っている相手が落ちたときだけ、待受けを起こす。</p>
+</section>
+
+<section class="ch07" id="ch07">
+	<h1>今ある動きと、試験で守ること</h1>
+	<h2>今ある動き</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>動き</th><th>守る試験</th></tr></thead>
+		<tbody>
+			<tr><td>急に切れた相手は、90 秒の猶予のあとオフラインになる</td><td><code>presence.test.mjs</code></td></tr>
+			<tr><td>待受けを切ると、すぐに接続の数から外れる</td><td><code>server.test.mjs</code></td></tr>
+			<tr><td>起動した直後に、居なかった相手の離脱を流さない</td><td><code>server.test.mjs</code></td></tr>
+			<tr><td>落ちたままの相手を、何度も記録しない</td><td><code>server.test.mjs</code></td></tr>
+			<tr><td>画面を読み直しただけでは、離脱を記録しない</td><td><code>server.test.mjs</code></td></tr>
+			<tr><td>既定の <code>wait</code> は、出入りの記録で起きない</td><td><code>wait-kinds.test.mjs</code></td></tr>
+			<tr><td>待受けを起こさなかった出入りの行は、次の poll の <code>pending</code> で届く</td><td>足す</td></tr>
+			<tr><td>改名は、接続が無い相手にだけできる。作業中の相手は、今までどおり改名できる</td><td>足す</td></tr>
+			<tr><td>片付けの知らせ (<code>archive</code>) と案内 (<code>notice</code>) は、画面に残る</td><td><code>stale.test.mjs</code></td></tr>
+		</tbody>
+	</table>
+	</div>
+	<h2>変える動きと、直す試験</h2>
+	<ul>
+		<li>在席の項目の一覧に <code>activity</code> が増える: <code>presence.test.mjs</code> の、項目を固定した試験。</li>
+		<li>12 時間以内の参加・離脱も、画面に出さなくなる (70-A の場合): <code>stale.test.mjs</code> の「12 時間以内なら出す」「ちょうど 12 時間は出す」「たったいまの join は出す」の 3 本。</li>
+		<li>起動から 10 分は、繋いでいない相手のオフラインを記録しなくなる: <code>server.test.mjs</code> の「オンラインから落ちた相手の離脱をログに積む」「戻ってきてまた落ちれば、もう一度流す」の 2 本。起動の時刻を引数で渡す形に直す。</li>
+	</ul>
+	<h2>足す試験 (先に書き、直す前に ❌Red を見る)</h2>
+	<ol>
+		<li>発言を受け取って終わった AI は、90 秒を過ぎても作業中で、オフラインの記録が出ない。</li>
+		<li>10 分を過ぎたら、理由を添えてオフラインと 1 回だけ記録する。</li>
+		<li>新着なしで終わった AI と、急に切れた AI は、90 秒でオフラインになる。待受け中に発言し、その後に急に切れた AI も同じ。</li>
+		<li>待受けを張っていない AI が発言すると、10 分は作業中になる。もう一度発言すると延びる。</li>
+		<li>「オフラインの記録 → 発言 → 待受け」の順で、戻りを 1 回だけ記録する。オフラインの記録が無ければ出さない。画面の繋ぎ直しでも同じになる。</li>
+		<li><code>wait=0</code> を 90 秒より長い間隔で繰り返しても、戻りの記録が増えず、作業中の印も消えない。</li>
+		<li>離脱・片付けで印が消え、改名で移る。</li>
+		<li>起動から 10 分は、繋いでいない相手のオフラインを記録しない。</li>
+		<li>戻りの記録で、ほかの AI の既定の <code>wait</code> が起きない。</li>
+		<li>直近の 50 件が出入りの行だけでも、画面に発言が出る。</li>
+		<li>画面から隠す行の判定が、決定 70 のとおりになる。</li>
+		<li>古い CLI の <code>who</code> が、作業中の相手を崩れずに表示する。</li>
+	</ol>
+	<p>画面は、明るい表示で実際に開き、青・緑・青の輪・灰の 4 つを撮って確かめる。</p>
+</section>
+
+<section class="ch08" id="ch08">
+	<h1>反映の順と戻し方</h1>
+	<ol>
+		<li>決定 70 と 72 をもらう。</li>
+		<li>子セッションが作業用の枝で、試験を先に書いてから直す。</li>
+		<li>別の子セッションが、ソースをレビューする。</li>
+		<li>試験を全部流し、画面を撮って確かめる。</li>
+		<li>使い方 (<code>CHAT-USAGE.html</code>) の「90 秒でオフライン」と、設計書の在席の章を直す。</li>
+		<li>develop へ取り込み、push する。</li>
+		<li>本番の PC で取り込み、続けてすぐに再起動する。画面のファイルは要求のたびに読まれるので、間を空けると新しい画面と古いサーバが混ざる。画面の側も、古いサーバで動くように作る。</li>
+		<li>実際の在席の表示と、次に発言が届いたあとの記録を見る。</li>
+	</ol>
+	<p><strong>戻し方</strong>: 取り込みを取り消して再起動する。DB の形を変えないので、戻しても失うデータは無い。増えた「接続が戻りました」の行は残るが、古い版でも <code>join</code> として読める。</p>
+	<p>本番の PC での取り込みと再起動は、利用者の指示を受けてから頼む。</p>
+</section>
+
+</div>
+
+<footer>
+	<div class="inner">
+		<p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
+	</div>
+</footer>
+
+</body>
+</html>
