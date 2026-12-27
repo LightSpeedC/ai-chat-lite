@@ -957,23 +957,30 @@ describe('確定 (ack)の分離 — i260917-01', () => {
 
 // --- オフラインへ落ちたことの通知 ---
 
+/*
+ * 起動から 10 分は、繋いでいない相手のオフラインを記録しない (i261227-07)。
+ * ここの相手は API を通さずに作るため「繋いでいない」に当たる。起動の時刻を
+ * ずっと前にして、その抑えが掛からない状態で確かめる。
+ */
+const LONG_AGO = { startedAt: 0 };
+
 test('初めて見る相手には離脱を流さない', async () => {
 	// 起動直後に、もともと居なかった全員分の離脱が流れるのを防ぐため
 	store.joinConnector('test-ghost', 'ai');
 	store.setLastActiveAt('test-ghost', jstBefore(300 * 1000));
 
-	const gone = sweepOffline();
+	const gone = sweepOffline(LONG_AGO);
 	assert.ok(!gone.includes('test-ghost'), '初回は対象外のはず');
 });
 
 test('オンラインから落ちた相手の離脱をログに積む', async () => {
 	store.joinConnector('test-vanisher', 'ai');
-	sweepOffline(); // ここで grace として覚える
+	sweepOffline(LONG_AGO); // ここで grace として覚える
 
 	// 猶予を過ぎた状態にする
 	store.setLastActiveAt('test-vanisher', jstBefore(300 * 1000));
 
-	const gone = sweepOffline();
+	const gone = sweepOffline(LONG_AGO);
 	assert.deepEqual(gone, ['test-vanisher']);
 
 	const { json } = await get('/api/history?limit=1');
@@ -983,16 +990,16 @@ test('オンラインから落ちた相手の離脱をログに積む', async ()
 
 test('落ちたままの相手を何度も流さない', async () => {
 	// 状態が変わった瞬間だけを拾う。毎回流すとログが埋まる
-	const gone = sweepOffline();
+	const gone = sweepOffline(LONG_AGO);
 	assert.deepEqual(gone, []);
 });
 
 test('戻ってきてまた落ちれば、もう一度流す', async () => {
 	store.setLastActiveAt('test-vanisher', jstBefore(0));
-	sweepOffline(); // grace として覚え直す
+	sweepOffline(LONG_AGO); // grace として覚え直す
 
 	store.setLastActiveAt('test-vanisher', jstBefore(300 * 1000));
-	const gone = sweepOffline();
+	const gone = sweepOffline(LONG_AGO);
 	assert.deepEqual(gone, ['test-vanisher']);
 });
 

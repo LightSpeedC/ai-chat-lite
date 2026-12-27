@@ -2,7 +2,7 @@ import { sendJson, serveStatic } from './serve.mjs';
 import { startListening, setHandler, closeListening } from './listen.mjs';
 
 import {
-	PORT, HOSTS, DEFAULT_ROOM, MAX_WAIT_SEC, OFFLINE_CHECK_MS,
+	PORT, HOSTS, DEFAULT_ROOM, MAX_WAIT_SEC, OFFLINE_CHECK_MS, WORKING_MS, STARTUP_QUIET_MS,
 	DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT,
 	VERSION, STARTED_AT, IS_TEST, TEST_ACCESS_TOKEN,
 } from './config.mjs';
@@ -15,9 +15,12 @@ import {
 	addMessage, getSince, getLatest, getBefore, getFiltered, getMaxSeq, getSeqBefore,
 	joinConnector, touchConnector, addConnection, removeConnection, listRooms,
 	getCursor, setCursor, getAckedSeq, setAcked, getRange, closeDb, getConnector,
-	getAllMessages, truncateWal,
+	getAllMessages, getLastMove, truncateWal,
 } from './store.mjs';
-import { listPresence, getPresence, STATUS } from './presence.mjs';
+import {
+	listPresence, getPresence, STATUS,
+	markWorking, clearWorking, hasWorkingMark, isWorking, noteConnected, hasConnected,
+} from './presence.mjs';
 import { parseMsgId } from './msg-id.mjs';
 import {
 	waitForMessages, publish,
@@ -76,31 +79,78 @@ export const SSE_CATCHUP_MAX = 2000;
  */
 const knownStatus = new Map();
 
+/** 在席の見回りを始めた時刻 (ミリ秒)。起動した直後かどうかを決める */
+let sweepStartedAt = Date.now();
+
 /**
  * 猶予を過ぎてオフラインになった人を見つけ、離脱をログに積む。
  *
  * 明示的な leave は本人が知らせてくれるが、待受けを張ったまま消えた場合や
  * 画面を閉じ損ねた場合は誰も知らせない。待受け中の AI はメッセージしか見て
  * いないため、ここで積まないと相手が居なくなったことに気づけない。
+ *
+ * 作業中の相手は grace のままなので、ここには掛からない。10 分を過ぎて落ちたときは、
+ * 急に切れた場合と見分けられるよう、理由を添える (i261227-07)。
+ *
+ * @param {{ now?: number, workingMs?: number, startedAt?: number }} [options]
+ *   いまの時刻・作業中とみなす長さ・起動の時刻。試験で、時間を待たずに確かめるために渡す
  */
-export function sweepOffline() {
+export function sweepOffline({ now = Date.now(), workingMs = WORKING_MS, startedAt = sweepStartedAt } = {}) {
+	const justStarted = now - startedAt < STARTUP_QUIET_MS;
 	const gone = [];
-	for (const c of listPresence()) {
-		const before = knownStatus.get(c.connector_id);
-		knownStatus.set(c.connector_id, c.status);
+	for (const c of listPresence({ now, workingMs })) {
+		const id = c.connector_id;
+		const before = knownStatus.get(id);
+		knownStatus.set(id, c.status);
+		const expired = hasWorkingMark(id) && !isWorking(id, { now, workingMs });
+
 		// 初めて見る相手は対象外。起動直後に全員分の離脱が流れるのを防ぐ
-		if (before && before !== STATUS.OFFLINE && c.status === STATUS.OFFLINE) {
-			gone.push(c.connector_id);
+		const fell = before && before !== STATUS.OFFLINE && c.status === STATUS.OFFLINE;
+		/*
+		 * 起動した直後は、まだ繋いでいない相手も対象外。作業中の印は起動で消えるので、
+		 * 作業していただけの相手まで「オフラインになりました」と記録してしまう。
+		 */
+		if (fell && !(justStarted && !hasConnected(id))) {
+			gone.push({ id, expired });
+		} else if (expired && c.status !== STATUS.GRACE) {
+			// 記録しない相手の、期限を過ぎた印。残すと、次に落ちたときの理由を取り違える
+			clearWorking(id);
 		}
 	}
 
-	for (const connectorId of gone) {
-		log.info(`${connectorId} がオフラインになりました`);
+	for (const { id, expired } of gone) {
+		const minutes = Math.round(workingMs / 60000);
+		const reason = expired ? ` (最後の受け取りか発言から ${minutes} 分、待受けに戻っていません)` : '';
+		const body = `${id} がオフラインになりました${reason}`;
+		log.info(body);
 		// ルームごとの在席は持っていないため、既定のルームに積む
-		postSystemMessage(DEFAULT_ROOM, connectorId, 'leave', `${connectorId} がオフラインになりました`);
+		postSystemMessage(DEFAULT_ROOM, id, 'leave', body);
+		if (expired) clearWorking(id);
 	}
-	if (gone.length > 0) broadcastPresence();
-	return gone;
+	// 記録しない変化もある (起動した直後・作業中から一時切断)。変わったときだけ配られる
+	broadcastPresence();
+	return gone.map((g) => g.id);
+}
+
+/**
+ * 待受けか画面で繋いだときに呼ぶ。作業中の印を消し、戻ったことを記録する (i261227-07)。
+ *
+ * 待受けは /api/join を呼ばないので、ここで積まないと、public の最後の行が
+ * 「オフラインになりました」のまま残る。
+ *
+ * 「いまオフラインか」は条件にしない。AI はふつう、発言してから待受けを張るので、
+ * 発言した時点でオフラインではなくなり、戻りが漏れる。最後の出入りの記録で決めれば、
+ * 張り直すたびに積むこともない。
+ *
+ * 待たない poll (wait=0)からは呼ばない。間を空けて見に来るだけの相手が、
+ * 見に来るたびに「オフライン」と「戻り」の 2 行を積む。
+ */
+function onAttached(connectorId) {
+	noteConnected(connectorId);
+	clearWorking(connectorId);
+	if (getLastMove(DEFAULT_ROOM, connectorId) === 'leave') {
+		postSystemMessage(DEFAULT_ROOM, connectorId, 'join', `${connectorId} の接続が戻りました`);
+	}
 }
 
 /**
@@ -129,6 +179,7 @@ async function handleJoin(req, res) {
 
 	const before = getPresence(connectorId);
 	joinConnector(connectorId, role);
+	noteConnected(connectorId);
 
 	// すでにオンラインだった相手の再接続では通知しない (張り直しのたびに流れてしまう)
 	if (!before || before.status === STATUS.OFFLINE) {
@@ -158,7 +209,14 @@ async function handleSay(req, res) {
 	const replyToMsgSeq = replyToOf(input);
 
 	touchConnector(fromConnectorId);
+	noteConnected(fromConnectorId);
 	const message = addMessage({ roomId, fromConnectorId, kind: 'say', toConnectorId, body, replyToMsgSeq });
+	/*
+	 * 待受けを張っていない AI の発言は、そこから 10 分を作業中とみなす (決定 72-A)。
+	 * 待受け中の発言では印を付けない。付けると、その後に急に切れても 10 分は気づけない。
+	 */
+	const from = getConnector(fromConnectorId);
+	if (from.connector_role === 'ai' && from.active_connection_count === 0) markWorking(fromConnectorId);
 	publish(message);
 	broadcastPresence();
 
@@ -235,6 +293,8 @@ async function handlePoll(req, res, url) {
 	let counted = false;
 	if (connectorId) {
 		touchConnector(connectorId);
+		// 待ち始める前に積む。後に積むと、出入りでも起きる待受けが、自分の戻りで起きる
+		if (waitSec > 0) onAttached(connectorId);
 		addConnection(connectorId);
 		counted = true;
 		broadcastPresence();
@@ -279,6 +339,12 @@ async function handlePoll(req, res, url) {
 			cancel.signal
 		);
 		if (closed) return;
+
+		/*
+		 * 新着を渡すと待受けは終わる。相手はこれから読んで対応するので、作業中の印を付ける。
+		 * 前回分 (pending)だけの応答では、待受けは終わらないので付けない。
+		 */
+		if (connectorId && messages.length > 0) markWorking(connectorId);
 
 		/*
 		 * 走査した所まで読んだものとして記録する。次は since を省略しても続きから届く。
@@ -347,15 +413,22 @@ function handleHistory(res, url) {
 	const beforeTs = tsParam(url, 'before_ts');
 	const find = url.searchParams.get('find') || null;
 	const fromConnectorId = optionalId(url.searchParams.get('from_connector_id'), 'from_connector_id');
+	const exclude = excludeOf(url.searchParams.get('exclude'));
 
 	/*
-	 * 新しい絞り込み (since_ts・before_ts・find・from_connector_id)のどれか 1 つでも
+	 * 新しい絞り込み (since_ts・before_ts・find・from_connector_id・exclude)のどれか 1 つでも
 	 * あれば getFiltered を使う。無ければ今までどおり (before は msg_seq のページ送り)。
-	 * 既存の呼び出しはこの4つを渡さないので、今までと同じ経路のまま動く。
+	 * 既存の呼び出しはこの 5 つを渡さないので、今までと同じ経路のまま動く。
+	 *
+	 * exclude は画面が使う。出入りの行を画面で隠すと、直近の 50 件が出入りばかりのときに
+	 * 何も出ない。取るときに除けば、発言が 50 件まで届く (i261227-07)。
 	 */
 	const messages =
-		sinceTs || beforeTs || find || fromConnectorId
-			? getFiltered(roomId, { sinceTs, beforeTs, find, from: fromConnectorId, limit })
+		sinceTs || beforeTs || find || fromConnectorId || exclude.size > 0
+			? getFiltered(roomId, {
+					sinceTs, beforeTs, find, from: fromConnectorId, exclude, limit,
+					beforeSeq: beforeParam ? numberOf(beforeParam, 0) : null,
+				})
 			: beforeParam
 				? getBefore(roomId, numberOf(beforeParam, 0), limit)
 				: getLatest(roomId, limit);
@@ -452,6 +525,7 @@ async function handleLeave(req, res) {
 	rejectTestNames(connectorId, roomId);
 
 	// 在席の表示だけは即座に変える。記録を待たせるのは積む判断だけ
+	clearWorking(connectorId);
 	broadcastPresence();
 
 	const timer = setTimeout(() => {
@@ -626,7 +700,12 @@ function handleEvents(req, res, url) {
 	 * 実際、本番に test- の参加者が入り込んで痕跡が残った。入口を塞がないと
 	 * また入る。ヘッダを返す前に投げること——返した後では 400 にできない。
 	 */
-	if (connectorId) rejectTestNames(connectorId, roomId);
+	if (connectorId) {
+		rejectTestNames(connectorId, roomId);
+		// 下の補完より前に積む。自分の戻りの行も、補完で 1 回だけ届く
+		touchConnector(connectorId);
+		onAttached(connectorId);
+	}
 
 	res.writeHead(200, {
 		'Content-Type': 'text/event-stream; charset=utf-8',
@@ -642,10 +721,7 @@ function handleEvents(req, res, url) {
 	};
 	addSseClient(client);
 
-	if (connectorId) {
-		touchConnector(connectorId);
-		addConnection(connectorId);
-	}
+	if (connectorId) addConnection(connectorId);
 
 	/*
 	 * 履歴を取ってから繋ぐまでの隙間に届いた分を、まず流す。
@@ -846,7 +922,8 @@ export function announceResumed(since) {
 /** オフラインへ落ちた人を定期的に見つける */
 function startSweeping() {
 	if (offlineTimer) return;
-	offlineTimer = setInterval(sweepOffline, OFFLINE_CHECK_MS);
+	sweepStartedAt = Date.now();
+	offlineTimer = setInterval(() => sweepOffline(), OFFLINE_CHECK_MS);
 	offlineTimer.unref?.();
 	walTimer = setInterval(cleanWal, WAL_CLEAN_MS);
 	walTimer.unref?.();

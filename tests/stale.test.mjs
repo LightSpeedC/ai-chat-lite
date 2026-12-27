@@ -54,17 +54,21 @@ describe('参加・離脱', () => {
 		assert.equal(isStaleSystem({ msg_kind: 'leave', sent_at: at(13 * HOUR) }, NOW), true);
 	});
 
-	test('12 時間以内なら出す', () => {
-		assert.equal(isStaleSystem({ msg_kind: 'join', sent_at: at(11 * HOUR) }, NOW), false);
+	/*
+	 * 新しいものも出さない (i261227-07 の決定 70-A)。在席は印の色で分かる。
+	 * 参加・離脱・オフライン・戻りのどれも、種類は join か leave である。
+	 */
+	test('12 時間以内でも出さない', () => {
+		assert.equal(isStaleSystem({ msg_kind: 'join', sent_at: at(11 * HOUR) }, NOW), true);
 	});
 
-	test('ちょうど 12 時間は出す', () => {
-		// 境目で消えるかどうかは、どちらでも困らない。動きを固定しておく
-		assert.equal(isStaleSystem({ msg_kind: 'join', sent_at: at(SYSTEM_KEEP_MS) }, NOW), false);
+	test('ちょうど 12 時間も出さない', () => {
+		assert.equal(isStaleSystem({ msg_kind: 'join', sent_at: at(SYSTEM_KEEP_MS) }, NOW), true);
 	});
 
-	test('たったいまの join は出す', () => {
-		assert.equal(isStaleSystem({ msg_kind: 'join', sent_at: at(0) }, NOW), false);
+	test('たったいまの join と leave も出さない', () => {
+		assert.equal(isStaleSystem({ msg_kind: 'join', sent_at: at(0) }, NOW), true);
+		assert.equal(isStaleSystem({ msg_kind: 'leave', sent_at: at(0) }, NOW), true);
 	});
 });
 

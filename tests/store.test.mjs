@@ -228,6 +228,44 @@ test('resolveMessageRef: msg_id と msg_seq のどちらでも msg_seq にする
 	assert.equal(store.resolveMessageRef('abc'), null);
 });
 
+/*
+ * 最後の出入りの記録 (i261227-07)。待受けが繋ぎ直すたびに引くので、答えを覚えておく。
+ * 覚えが古いまま残ると、戻りの記録が漏れるか、張り直すたびに積まれる。書き換わる
+ * 道 (追加・片付け・戻し・改名)のそれぞれで、覚えた後に変えても正しく返ることを見る。
+ */
+test('getLastMove は、最後の出入りの種類を返す。覚えた後に変わっても古い答えを返さない', () => {
+	const id = 'test-mover';
+	const last = (who = id) => store.getLastMove('public', who);
+	const add = (kind, who = id, roomId = 'public') =>
+		store.addMessage({ roomId, fromConnectorId: who, kind, body: kind });
+
+	assert.equal(last(), null, '記録が無い');
+	add('say');
+	assert.equal(last(), null, '発言は出入りではない');
+	add('join');
+	assert.equal(last(), 'join');
+	add('leave', id, 'test-other');
+	assert.equal(last(), 'join', '別のルームの記録が混ざった');
+	const left = add('leave');
+	add('say');
+	assert.equal(last(), 'leave');
+
+	// 片付けた記録は数えない。戻せば数える
+	const { archived_seq: seq } = store.archive({
+		kind: 'message', id: String(left.msg_seq), byConnectorId: id, description: '片付け',
+	});
+	assert.equal(last(), 'join', '片付けた記録を返した');
+	store.restore(seq);
+	assert.equal(last(), 'leave', '戻した記録を返さない');
+
+	// 付け替えると、記録も新しい ID に付く
+	assert.equal(last('test-mover2'), null);
+	store.joinConnector(id, 'ai');
+	store.renameConnector(id, 'test-mover2');
+	assert.equal(last('test-mover2'), 'leave');
+	assert.equal(last(), null, '古い ID に残った');
+});
+
 test('検索がインデックスを使う', () => {
 	// (room_id, msg_seq) でレンジスキャンできていること。テーブル全体を舐めていない
 	const plan = store.explainSince();

@@ -7,6 +7,7 @@ import {
 } from './store.mjs';
 import { BadRequest, requireId, numberOf, rejectTestNames, readJsonBody } from './validate.mjs';
 import { broadcastPresence, postSystemMessage } from './broadcast.mjs';
+import { clearWorking, renamePresence } from './presence.mjs';
 
 /*
  * 片付け・戻し・改名の口 (i261216-01 で server.mjs から切り出した)。
@@ -74,6 +75,8 @@ export async function handleArchive(req, res) {
 	if (description.length > 200) throw new BadRequest('description は 200 文字までです');
 
 	const result = archive({ kind, id, withMessages, byConnectorId, description });
+	// 戻したときに、片付ける前の印で作業中に見えないようにする
+	if (kind === 'connector') clearWorking(id);
 
 	// 後から「消えている」と気づいたときに経緯を追えるようにする
 	log.warn(`片付けました (archived_seq ${result.archived_seq}): ${description}`);
@@ -206,6 +209,8 @@ export async function handleRename(req, res) {
 	}
 	if (!result) throw new BadRequest(`その ID の記録がありません: ${from}`);
 	const merged = Boolean(mergeTarget);
+	// 作業中の印と、起動後に繋いだことも引き継ぐ。まとめるときは新しい時刻を残す
+	renamePresence(from, to);
 
 	// 後から「名前が変わっている」と気づいたときに経緯を追えるようにする
 	log.warn(`${merged ? 'まとめました' : '付け替えました'} (${from} → ${to})`);
