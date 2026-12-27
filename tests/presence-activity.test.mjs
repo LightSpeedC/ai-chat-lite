@@ -548,6 +548,8 @@ describe('起動した直後', () => {
 		assert.equal(leaves(id).length, 0, '受け付けを始めた直後なのに記録した');
 	});
 
+	// この下では startedAt を渡す。見回りを始めた時刻が 1 時間先のまま残り、渡さないと抑えが効き続けて「記録しない」の試験が空回りで通る
+
 	test('改名しても、繋いだことは引き継ぐ', async () => {
 		const from = 'test-boot-old';
 		const to = 'test-boot-new';
