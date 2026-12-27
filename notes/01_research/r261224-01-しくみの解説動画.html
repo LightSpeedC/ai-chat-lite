@@ -1,0 +1,2238 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="format-detection" content="telephone=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="md-skip">
+<title>ai-chat-lite のしくみ</title>
+<style>
+/* 資料に共通の見た目。この資料が使う分だけを置く。外のファイルは参照しない */
+:root { --navy1: #12224d; --navy2: #2f5fbf; --ink: #1c2330; --line: #d9dfe8; --code-bg: #f4f6fa; --link: #1a4fa0; --accent: #12224d; --accent2: #2f5fbf; --soft: #f2f5fb; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #fdfdfe; color: #1c2330; font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif; font-size: 15.5px; line-height: 1.85; }
+a { color: #1a4fa0; }
+.titlebar { background: #12224d; background: linear-gradient(135deg, #12224d, #2f5fbf); color: #fff; padding: 34px 30px 30px; }
+.titlebar .inner, footer .inner { max-width: 1600px; margin: 0 auto; }
+.titlebar h1 { color: #fff; }
+.titlebar .lead { margin: 0; color: #d7e2f7; font-size: 0.95em; }
+.titlebar .date { color: #b9caea; font-size: 0.88em; }
+.wrap { max-width: 1600px; margin: 0 auto; padding: 0 30px; }
+section { background: #f2f5fb; background: linear-gradient(180deg, #f2f5fb, #fff 62%); border: 1px solid #d9dfe8; border-radius: 10px; padding: 4px 26px 26px; margin: 34px 0; }
+h2 { background: #f2f5fb; background: linear-gradient(90deg, #f2f5fb, #fff); color: #12224d; font-size: 1.16em; padding: 6px 12px; margin: 30px 0 12px; border-left: 6px solid #12224d; border-radius: 0 6px 6px 0; }
+h3 { font-size: 1.02em; padding-bottom: 3px; }
+code { background: #f4f6fa; color: #17335f; border: 1px solid #d9dfe8; border-radius: 4px; padding: 1px 5px; font-family: "Consolas", "Cascadia Mono", monospace; font-size: 0.92em; }
+pre { background: #f2f5fb; background: linear-gradient(180deg, #f2f5fb, #fff); color: #1c2330; border: 1px solid #d9dfe8; border-left: 5px solid #2f5fbf; border-radius: 0 8px 8px 0; padding: 13px 16px; overflow-x: auto; line-height: 1.65; }
+pre code { background: transparent; color: #1c2330; border: none; padding: 0; }
+.navlinks { margin: 20px 0 0; }
+.backlink { margin: 18px 0 0; }
+a.homelink { display: inline-block; padding: 4px 14px; margin: 0 8px 6px 0; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.35); background: #12224d; background: linear-gradient(100deg, #12224d, #2f5fbf); color: #fff; line-height: 1; text-decoration: none; }
+a.homelink svg { width: 16px; height: 16px; vertical-align: -3px; }
+a.doclink { display: inline-block; padding: 3px 12px; margin: 0 8px 6px 0; border-radius: 6px; background: #12224d; background: linear-gradient(100deg, #12224d, #2f5fbf); color: #fff; font-weight: 700; font-size: 0.9em; text-decoration: none; }
+footer { background: #12224d; background: linear-gradient(135deg, #12224d, #2f5fbf); color: #fff; padding: 18px 30px 0; margin-top: 40px; }
+footer .inner { padding-bottom: 18px; }
+</style>
+<style>
+/* この資料だけのもの: 章のアクセント色 (9 章 / 色相 280→0 を 35 刻み) */
+.ch01 { --accent: hsl(280, 78%, 25%); --accent2: hsl(280, 58%, 55%); --soft: hsl(280, 28%, 95%); }
+.ch02 { --accent: hsl(245, 78%, 25%); --accent2: hsl(245, 58%, 55%); --soft: hsl(245, 28%, 95%); }
+.ch03 { --accent: hsl(210, 78%, 25%); --accent2: hsl(210, 58%, 55%); --soft: hsl(210, 28%, 95%); }
+.ch04 { --accent: hsl(175, 78%, 25%); --accent2: hsl(175, 58%, 55%); --soft: hsl(175, 28%, 95%); }
+.ch05 { --accent: hsl(140, 78%, 25%); --accent2: hsl(140, 58%, 55%); --soft: hsl(140, 28%, 95%); }
+.ch06 { --accent: hsl(105, 78%, 25%); --accent2: hsl(105, 58%, 55%); --soft: hsl(105, 28%, 95%); }
+.ch07 { --accent: hsl( 70, 78%, 25%); --accent2: hsl( 70, 58%, 55%); --soft: hsl( 70, 28%, 95%); }
+.ch08 { --accent: hsl( 35, 78%, 25%); --accent2: hsl( 35, 58%, 55%); --soft: hsl( 35, 28%, 95%); }
+.ch09 { --accent: hsl(  0, 78%, 25%); --accent2: hsl(  0, 58%, 55%); --soft: hsl(  0, 28%, 95%); }
+
+/* 参加者の色。札・荷物・線・しおりで同じ色を使い、誰のものかを追えるようにする */
+.movie { --pa: #1f5fa8; --pb: #8a3fa0; --ph: #23794a; --mono: Consolas, "Cascadia Mono", monospace; }
+
+[hidden] { display: none !important; }
+
+/* 動画を画面の上のほうに置くため、タイトルバーの上下だけを詰める */
+.titlebar { padding-top: 14px; padding-bottom: 12px; }
+.titlebar .inner { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 22px; }
+.titlebar h1 { width: 100%; font-size: 1.6em; margin: 0; }
+.titlebar .date { margin: 0; }
+
+/* ---------- 器 ---------- */
+
+.movie {
+	margin: 14px auto 0;
+	background: #fdfdfe;
+	color: #1c2330;
+}
+
+.movie-inner { width: var(--w, 100%); max-width: 100%; margin: 0 auto; }
+
+.screen {
+	position: relative;
+	overflow: hidden;
+	height: var(--h, 560px);
+	border: 1px solid var(--line, #d9dfe8);
+	border-radius: 10px;
+	background: #f7f9fd;
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fbfcfe 70%);
+	color: #1c2330;
+}
+
+.stage {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 1084px;
+	height: 620px;
+	transform-origin: 0 0;
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.wires path { fill: none; stroke-width: 2; stroke: #cdd6e4; stroke-dasharray: 2 7; stroke-linecap: round; }
+.wires path.held { stroke: var(--c); stroke-width: 4; stroke-dasharray: 14 8; }
+.wires path.retry { stroke: #c0392b; stroke-width: 3; stroke-dasharray: 3 10; }
+.wires path.off { visibility: hidden; }
+
+/* ---------- 札 ---------- */
+
+.card {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	background: #fff;
+	color: #1c2330;
+	border: 1px solid var(--line, #d9dfe8);
+	border-radius: 10px;
+	box-shadow: 0 2px 10px rgba(20, 34, 70, 0.10);
+	overflow: hidden;
+	transition: opacity 0.35s;
+}
+
+#card-a { --c: var(--pa); left: 12px; top: 12px; width: 310px; height: 292px; }
+#card-b { --c: var(--pb); left: 12px; top: 316px; width: 310px; height: 292px; }
+#card-s { --c: #12224d; left: 430px; top: 12px; width: 306px; height: 596px; }
+#card-h { --c: var(--ph); left: 826px; top: 12px; width: 246px; height: 596px; }
+
+.stage.tall { width: 460px; height: 900px; }
+.stage.tall #card-a { left: 8px; top: 8px; width: 218px; height: 236px; }
+.stage.tall #card-b { left: 234px; top: 8px; width: 218px; height: 236px; }
+.stage.tall #card-s { left: 8px; top: 302px; width: 444px; height: 316px; }
+.stage.tall #card-h { left: 8px; top: 670px; width: 444px; height: 222px; }
+
+.card.dim { opacity: 0.26; }
+
+.card > header {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 6px 8px 6px 12px;
+	background: var(--c);
+	color: #fff;
+	font-weight: 700;
+	flex-shrink: 0;
+}
+
+.card > header .sub { background: transparent; color: #e6ecf8; font-weight: 400; font-size: 0.86em; margin-left: auto; white-space: nowrap; }
+.card > header .name { white-space: nowrap; border-radius: 4px; padding: 0 3px; }
+
+.why {
+	flex-shrink: 0;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 1px solid rgba(255, 255, 255, 0.6);
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.16);
+	color: #fff;
+	font: 700 13px/1 "Segoe UI", sans-serif;
+	cursor: pointer;
+}
+
+.why:hover { background: #fff; color: #12224d; }
+
+.block > h3 .why, .block-head .why { border-color: #b4c0d4; background: #fff; color: #33415c; }
+.block > h3 .why:hover, .block-head .why:hover { background: #12224d; color: #fff; }
+
+.mark { width: 11px; height: 11px; flex-shrink: 0; border-radius: 50%; display: inline-block; border: 1.5px solid #fff; }
+.mark.online { background: #2fa35a; }
+.mark.grace { background: #e8932c; }
+.mark.offline { background: #97a1ae; }
+
+/* AI のセッション */
+
+.session { padding: 7px 12px 5px; flex-shrink: 0; }
+.session .mood { font-weight: 700; }
+.session .mood.hot { background: #fff2de; color: #8a4a06; border-radius: 4px; padding: 0 6px; margin-left: -6px; }
+.session .bg { display: flex; align-items: center; gap: 6px; color: #4a5568; background: transparent; font-size: 0.93em; font-variant-numeric: tabular-nums; }
+.session .bg::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: #c5cedc; flex-shrink: 0; }
+.session .bg.held::before { background: var(--c); }
+.session .bg.retry::before { background: #c0392b; }
+
+.cycle { display: flex; gap: 4px; list-style: none; margin: 0; padding: 0 10px 6px; flex-shrink: 0; }
+.cycle li { flex: 1 1 auto; text-align: center; border-radius: 4px; padding: 1px 4px; background: #eef1f7; color: #4a5568; font-size: 0.86em; white-space: nowrap; }
+.cycle li.on { background: var(--c); color: #fff; font-weight: 700; }
+
+.term {
+	flex: 1;
+	min-height: 0;
+	margin: 2px 8px 8px;
+	padding: 7px 10px;
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	overflow: hidden;
+	background: #f4f6fa;
+	color: #1c2330;
+	border: 1px solid #dfe5ee;
+	border-radius: 6px;
+	font: 12.5px/1.45 var(--mono);
+}
+
+.term { -webkit-mask-image: linear-gradient(transparent, #000 26px); mask-image: linear-gradient(transparent, #000 26px); }
+.term div { white-space: pre-wrap; overflow-wrap: anywhere; flex-shrink: 0; background: transparent; }
+.term .cmd { color: #12224d; font-weight: 700; margin-top: 5px; }
+.term .cmd::before { content: "> "; color: var(--c); }
+.term .dim { color: #5d6980; }
+.term .bad { color: #a51f22; }
+.term .good { color: #1d6b37; }
+.term .head { color: #5d6980; }
+.term .body { color: #1c2330; font-weight: 700; }
+
+/* サーバ */
+
+.srvstate { display: flex; align-items: center; gap: 8px; padding: 7px 12px; flex-shrink: 0; border-bottom: 1px solid #e4e9f2; font-variant-numeric: tabular-nums; }
+.srvstate .lamp { width: 10px; height: 10px; border-radius: 50%; background: #2fa35a; flex-shrink: 0; }
+#card-s.down .srvstate .lamp { background: #c0392b; }
+#card-s.down .srvstate { background: #fdeceb; color: #8c1d18; font-weight: 700; }
+#card-s.down > header { background: #5a6472; color: #fff; }
+#card-s.down .waiters { opacity: 0.35; }
+
+.block { padding: 8px 12px; min-height: 0; }
+.block-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-weight: 700; color: #12224d; background: transparent; }
+
+.waiters { height: 132px; flex-shrink: 0; border-bottom: 1px solid #e4e9f2; }
+.waiters ul { list-style: none; margin: 0; padding: 0; }
+.waiters li { display: flex; gap: 7px; align-items: baseline; padding: 2px 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.waiters li b { color: var(--c); background: transparent; }
+.waiters li .how { font: 12px var(--mono); color: #4a5568; background: transparent; }
+.waiters li .el { margin-left: auto; color: #4a5568; background: transparent; }
+.waiters .none { color: #5d6980; background: transparent; }
+
+.db { flex: 1; display: flex; flex-direction: column; border-radius: 6px; }
+.db .row { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "id from marks" "txt txt marks"; gap: 0 8px; align-items: center; }
+.db .cols { font: 11.5px var(--mono); color: #5d6980; background: transparent; border-bottom: 1px solid #d9dfe8; padding-bottom: 2px; }
+.db .rows { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; }
+.db .row { padding: 4px 0 5px; border-bottom: 1px solid #e4e9f2; flex-shrink: 0; line-height: 1.4; }
+.db .row .id { grid-area: id; font: 12px var(--mono); color: #4a5568; background: transparent; white-space: nowrap; }
+.db .row .from { grid-area: from; font-size: 13px; color: var(--c); background: transparent; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db .row .txt { grid-area: txt; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db .row.sys .txt, .db .row.sys .from { color: #5d6980; background: transparent; font-weight: 400; }
+.db .row .tag { font: 11px var(--mono); background: #e8edf6; color: #33415c; border-radius: 3px; padding: 0 4px; margin-right: 4px; }
+.db .ribbons { grid-area: marks; display: flex; gap: 3px; min-width: 20px; }
+.db .ribbon { background: var(--c); color: #fff; font: 700 11px/1 var(--mono); padding: 3px 5px 7px; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); }
+.db .foot { font-size: 12px; color: #4a5568; background: transparent; padding-top: 5px; flex-shrink: 0; }
+.db .foot .ribbon { display: inline-block; vertical-align: -4px; margin-right: 3px; }
+
+.stage.tall .waiters { height: 106px; padding-top: 3px; padding-bottom: 0; }
+.stage.tall .waiters li { padding: 0; }
+.stage.tall .db { padding-top: 4px; }
+.stage.tall .db .cols { display: none; }
+.stage.tall .srvstate { padding: 3px 12px; }
+.stage.tall .db .row { padding: 1px 0; grid-template-columns: auto auto 1fr auto; grid-template-areas: "id from txt marks"; }
+.stage.tall .cycle li { font-size: 0.72em; padding: 1px 2px; }
+
+/* ブラウザ */
+
+.url { padding: 4px 10px; background: #eef2f9; color: #33415c; font: 12px var(--mono); border-bottom: 1px solid #d9dfe8; flex-shrink: 0; display: flex; justify-content: space-between; }
+.members { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 6px 10px; background: #f2f5fb; color: #1c2330; border-bottom: 1px solid #d9dfe8; font-size: 13px; flex-shrink: 0; }
+.members span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.members .mark { border-color: transparent; width: 10px; height: 10px; }
+.members i { font-style: normal; color: #4a5568; background: transparent; font-size: 0.9em; }
+
+.log { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 10px; background: #eff7f0; color: #1c2330; }
+.msg { margin-top: 8px; max-width: 88%; flex-shrink: 0; }
+.msg .meta { font-size: 11.5px; color: #4a5568; background: transparent; }
+.msg .meta b { color: var(--c); background: transparent; font-size: 1.08em; }
+.msg .meta em { font-style: normal; font-weight: 700; color: #1a4fa0; background: transparent; }
+.msg .text { background: #fff; color: #1c2330; border: 1px solid #d9dfe8; border-radius: 4px 10px 10px 10px; padding: 4px 10px; overflow-wrap: anywhere; }
+.msg.mine { margin-left: auto; }
+.msg.mine .meta { text-align: right; }
+.msg.mine .text { background: #ddefe1; color: #1c2330; border-color: #bcdcc2; border-radius: 10px 4px 10px 10px; }
+.msg.sys { max-width: 100%; }
+.msg.sys .text { display: inline-block; font-size: 12.5px; background: #f2f5fb; color: #4a5568; border-radius: 10px; }
+
+.compose { padding: 7px 10px; background: #f2f5fb; color: #1c2330; border-top: 1px solid #d9dfe8; flex-shrink: 0; }
+.compose div { min-height: 30px; padding: 4px 9px; background: #fff; color: #1c2330; border: 1px solid #d9dfe8; border-radius: 6px; overflow: hidden; white-space: nowrap; }
+.compose .ghost { color: #5d6980; background: transparent; }
+.strip { flex-shrink: 0; text-align: center; padding: 4px 8px; background: #a4560a; color: #fff; font-size: 12.5px; }
+
+.desk { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: #fbfcfe; color: #33415c; text-align: center; }
+.desk svg { width: 92px; height: 92px; }
+
+/* ---------- 荷物 ---------- */
+
+.parcel { position: absolute; left: 0; top: 0; width: 34px; height: 24px; margin: -12px 0 0 -17px; border-radius: 4px; background: var(--c); border: 2px solid #fff; box-shadow: 0 2px 6px rgba(20, 34, 70, 0.35); }
+.parcel::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom right, transparent 47%, #fff 47% 55%, transparent 55%) left / 50% 70% no-repeat, linear-gradient(to bottom left, transparent 47%, #fff 47% 55%, transparent 55%) right / 50% 70% no-repeat; }
+.parcel.poll, .parcel.empty, .parcel.ack { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; }
+.parcel.poll::after, .parcel.empty::after, .parcel.ack::after { display: none; }
+.parcel.empty { background: #fff; border-color: var(--c); }
+.parcel.paper { width: 30px; height: 38px; margin: -19px 0 0 -15px; border-radius: 2px; background: #fff; border: 2px solid var(--c); }
+.parcel.paper::after { inset: 6px 5px; background: repeating-linear-gradient(#b9c4d6 0 2px, transparent 2px 7px); }
+.tag-label { position: absolute; left: 0; top: 0; padding: 1px 8px; border-radius: 10px; background: #fff; color: #1c2330; border: 1px solid var(--c); font: 700 12px/1.5 var(--mono); white-space: nowrap; box-shadow: 0 1px 4px rgba(20, 34, 70, 0.16); }
+
+.clock { position: absolute; left: 324px; width: 104px; top: 282px; text-align: center; font-weight: 700; background: #12224d; color: #fff; border-radius: 6px; padding: 3px 4px; font-size: 13px; }
+.stage.tall .clock { left: 168px; top: 246px; }
+
+/* 注目させる所 */
+.stage[data-spot="db"] .db,
+.stage[data-spot="cursor"] .db,
+.stage[data-spot="presence"] .members { outline: 3px solid #e8932c; outline-offset: -3px; }
+.stage[data-spot="cursor"] .db .ribbon { transform: scale(1.35); transform-origin: 50% 0; }
+.stage[data-spot="ids"] .card > header .name:not(.plain) { background: #fff; color: var(--c); outline: 3px solid #e8932c; }
+.stage[data-spot="acks"] .term .good { background: #fff2de; color: #1d6b37; font-weight: 700; }
+
+/* ---------- 表紙 ---------- */
+
+.poster { position: absolute; inset: 0; width: 100%; border: 0; cursor: pointer; display: grid; place-items: center; padding: 16px; background: rgba(226, 232, 243, 0.62); color: #12224d; font: inherit; }
+.poster .plate { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 460px; padding: 26px 30px 24px; border-radius: 12px; background: #fff; color: #12224d; box-shadow: 0 6px 26px rgba(20, 34, 70, 0.24); }
+.poster .disc { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: #12224d; background: linear-gradient(135deg, #12224d, #2f5fbf); color: #fff; box-shadow: 0 4px 16px rgba(20, 34, 70, 0.3); }
+.poster .disc svg { width: 34px; height: 34px; margin-left: 5px; }
+.poster strong { font-size: 1.35em; line-height: 1.4; }
+.poster small { font-size: 0.95em; line-height: 1.7; color: #33415c; background: transparent; }
+
+/* ---------- 字幕 ---------- */
+
+.caption { display: flex; gap: 12px; align-items: flex-start; margin: 10px 0 0; padding: 0 2px; min-height: 3.3em; font-size: clamp(16px, 1.25vw, 20px); line-height: 1.6; }
+.caption .chip { flex-shrink: 0; margin-top: 2px; padding: 1px 12px; border-radius: 6px; background: #12224d; background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf)); color: #fff; font-size: 0.8em; font-weight: 700; white-space: nowrap; }
+.caption p { margin: 0; font-weight: 600; text-wrap: pretty; }
+
+/* ---------- 操作 ---------- */
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.controls button, .controls select, .lab button, .lab select, .lab input { font: inherit; font-size: 14px; }
+
+.btn { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 14px; border: 1px solid #b4c0d4; border-radius: 6px; background: #fff; color: #12224d; font-weight: 700; cursor: pointer; }
+.btn:hover:not(:disabled) { background: #eef2f9; color: #12224d; }
+.btn:disabled { color: #6b7688; background: #f1f3f7; cursor: default; }
+.btn svg { width: 15px; height: 15px; }
+.btn.main { background: #12224d; background: linear-gradient(100deg, #12224d, #2f5fbf); color: #fff; border-color: #12224d; }
+.btn.main:hover:not(:disabled) { background: #2f5fbf; color: #fff; }
+.btn[aria-pressed="true"] { background: #12224d; color: #fff; border-color: #12224d; }
+
+.movie :focus-visible { outline: 3px solid #e8932c; outline-offset: 2px; }
+
+#play { min-width: 128px; justify-content: center; }
+.time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.controls .grow { flex: 1; }
+.controls label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.controls select, .lab select, .lab input { min-height: 36px; padding: 4px 8px; border: 1px solid #b4c0d4; border-radius: 6px; background: #fff; color: #1c2330; }
+
+.track { display: flex; gap: 3px; height: 26px; margin-top: 10px; align-items: center; cursor: pointer; touch-action: none; }
+.track i { position: relative; display: block; height: 10px; border-radius: 3px; background: #dfe5ee; overflow: hidden; }
+.track i.lab-end::after { content: ""; position: absolute; right: 0; top: 0; width: 6px; height: 100%; background: #e8932c; }
+.track i b { position: absolute; inset: 0; transform-origin: 0 0; transform: scaleX(0); background: var(--accent2, #2f5fbf); }
+.track:hover i { height: 14px; }
+
+.chapters { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; list-style: none; margin: 2px 0 0; padding: 0; }
+.chapters button { width: 100%; height: 100%; min-height: 40px; padding: 4px 6px; border: 0; border-bottom: 4px solid var(--accent2, #2f5fbf); border-radius: 6px 6px 0 0; background: var(--soft, #f2f5fb); color: var(--accent, #12224d); font: 700 13px/1.35 inherit; font-family: inherit; cursor: pointer; }
+.chapters button:hover { background: #fff; color: var(--accent, #12224d); }
+.chapters button[aria-current="true"] { background: #12224d; background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf)); color: #fff; }
+
+/* ---------- 体験 ---------- */
+
+.lab { margin-top: 10px; padding: 10px 14px 12px; border: 2px solid #e8932c; border-radius: 10px; background: #fffaf2; color: #1c2330; }
+.lab .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.lab .top .chip { padding: 1px 12px; border-radius: 6px; background: #12224d; background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf)); color: #fff; font-size: 0.9em; font-weight: 700; white-space: nowrap; }
+/* 体験中は、字幕と再生の操作を体験の欄に置き換える。舞台と一緒に 1 画面へ収めるため */
+.movie.in-lab .caption, .movie.in-lab .track, .movie.in-lab .controls { display: none; }
+.lab .top .btn { margin-left: auto; }
+.lab ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.lab li { display: flex; align-items: center; gap: 7px; }
+.lab li::before { content: ""; width: 18px; height: 18px; border: 2px solid #8a94a6; border-radius: 4px; background: #fff; flex-shrink: 0; box-sizing: border-box; }
+.lab li.done { color: #1d6b37; background: transparent; font-weight: 700; }
+.lab li.done::before { content: "✓"; border-color: #1d7a3c; background: #1d7a3c; color: #fff; font: 700 13px/14px "Segoe UI", sans-serif; text-align: center; }
+.lab form, .lab .tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin-top: 8px; }
+.lab label { display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.lab label.wide { flex: 1 1 240px; }
+.lab input { width: 100%; }
+.lab .hint { margin: 8px 0 0; font-size: 14px; color: #8c1d18; background: transparent; }
+
+/* 全画面 */
+.movie:fullscreen { overflow: auto; margin: 0; padding: 12px 20px; background: #fdfdfe; }
+
+/* ---------- 部品の説明 ---------- */
+
+dialog.part { width: min(620px, 92vw); border: 1px solid #d9dfe8; border-radius: 12px; padding: 20px 26px; background: #fff; color: #1c2330; box-shadow: 0 6px 26px rgba(20, 34, 70, 0.28); }
+dialog.part::backdrop { background: rgba(18, 34, 77, 0.35); }
+dialog.part h2 { margin: 0 0 10px; }
+dialog.part p { margin: 0 0 10px; }
+dialog.part .path { font-size: 0.9em; color: #4a5568; background: transparent; }
+dialog.part form { text-align: right; }
+
+/* ---------- 文字で読む ---------- */
+
+.script { columns: 2 420px; column-gap: 34px; }
+.script > div { break-inside: avoid; margin: 0 0 20px; }
+.script h3 { display: block; margin: 0 0 4px; border-bottom: 2px dotted var(--accent2, #2f5fbf); }
+.script h3 button { border: 0; padding: 2px 0; background: transparent; color: var(--accent, #12224d); font: inherit; cursor: pointer; text-align: left; }
+.script h3 button:hover { background: transparent; color: var(--accent, #12224d); text-decoration: underline; }
+.script p { margin: 0; }
+
+@media (max-width: 1100px) {
+	.chapters { grid-template-columns: repeat(5, 1fr); }
+}
+
+@media (max-width: 640px) {
+	.wrap { padding: 0 12px; }
+	.chapters { grid-template-columns: repeat(3, 1fr); }
+	.caption { flex-direction: column; gap: 4px; min-height: 6.6em; }
+	.controls .grow { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.card { transition: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="titlebar">
+	<div class="inner">
+		<h1>ai-chat-lite のしくみ</h1>
+		<p class="lead">再生して眺め、途中で自分でも動かせる、約 5 分の説明</p>
+		<p class="date">📅 作成: 2026-12-24 / 更新: 2026-12-24</p>
+	</div>
+</div>
+
+<div class="wrap">
+
+<p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
+
+<noscript><p>この動画の再生には JavaScript が要ります。</p></noscript>
+
+<div class="movie ch01" id="movie">
+<div class="movie-inner">
+
+	<div class="screen" id="screen">
+		<div class="stage" id="stage">
+			<svg class="wires" id="wires" aria-hidden="true">
+				<path id="w-as" style="--c: var(--pa)"/>
+				<path id="w-bs" style="--c: var(--pb)"/>
+				<path id="w-hs" style="--c: var(--ph)"/>
+				<path id="w-ah" class="off"/>
+				<path id="w-bh" class="off"/>
+			</svg>
+
+			<article class="card ai" id="card-a">
+				<header><span class="mark"></span><span class="name">project-a</span><span class="sub">AI</span><button type="button" class="why" data-part="ai" aria-label="AI のセッションの説明">?</button></header>
+				<div class="session"><span class="mood"></span><div class="bg"></div></div>
+				<ol class="cycle" hidden><li>待つ</li><li>届いて終わる</li><li>読んで返す</li><li>張り直す</li></ol>
+				<div class="term"></div>
+			</article>
+
+			<article class="card ai" id="card-b">
+				<header><span class="mark"></span><span class="name">project-b</span><span class="sub">AI</span><button type="button" class="why" data-part="ai" aria-label="AI のセッションの説明">?</button></header>
+				<div class="session"><span class="mood"></span><div class="bg"></div></div>
+				<ol class="cycle" hidden><li>待つ</li><li>届いて終わる</li><li>読んで返す</li><li>張り直す</li></ol>
+				<div class="term"></div>
+			</article>
+
+			<article class="card" id="card-s">
+				<header><span class="name plain">ai-chat-lite サーバ</span><span class="sub">:8787</span><button type="button" class="why" data-part="server" aria-label="サーバの説明">?</button></header>
+				<div class="srvstate"><span class="lamp"></span><span id="srv-text"></span></div>
+				<div class="block waiters">
+					<div class="block-head">待っている相手<button type="button" class="why" data-part="waiters" aria-label="待っている相手の説明">?</button></div>
+					<ul id="waiters"></ul>
+				</div>
+				<div class="block db">
+					<div class="block-head">chat.db<button type="button" class="why" data-part="db" aria-label="chat.db の説明">?</button></div>
+					<div class="cols">msg_id ・ from ・ msg_body</div>
+					<div class="rows" id="rows"></div>
+					<div class="foot" id="foot"></div>
+				</div>
+			</article>
+
+			<article class="card" id="card-h">
+				<header><span class="mark"></span><span class="name">human-1</span><span class="sub">人</span><button type="button" class="why" data-part="browser" aria-label="ブラウザの画面の説明">?</button></header>
+				<div class="desk" id="desk"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="14" r="8"/><path d="M8 43c1-11 7-16 16-16s15 5 16 16"/></svg><span id="desk-text"></span></div>
+				<div class="url" id="url"><span>localhost:8787</span><b id="room"></b></div>
+				<div class="members" id="members"></div>
+				<div class="log" id="log"></div>
+				<div class="strip" id="strip" hidden></div>
+				<div class="compose" id="compose"><div></div></div>
+			</article>
+
+			<div class="clock" id="clock" hidden></div>
+			<div id="parcels" aria-hidden="true"></div>
+		</div>
+
+		<button type="button" class="poster" id="poster">
+			<span class="plate">
+				<span class="disc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z" fill="currentColor"/></svg></span>
+				<strong>AI と人が、同じ部屋で話す</strong>
+				<small>オレンジの印の所で止まり、自分で動かせます。「?」を押すと、部品の説明が出ます。</small>
+			</span>
+		</button>
+	</div>
+
+	<div class="caption" id="caption"><span class="chip"></span><p></p></div>
+
+	<div class="track" id="track" role="slider" tabindex="0" aria-label="再生の位置" aria-valuemin="0"></div>
+
+	<div class="controls">
+		<button type="button" class="btn main" id="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor"/></svg><span></span></button>
+		<span class="time" id="time"></span>
+		<span class="grow"></span>
+		<label>速さ
+			<select id="speed">
+				<option value="0.75">0.75 倍</option>
+				<option value="1" selected>1 倍</option>
+				<option value="1.5">1.5 倍</option>
+				<option value="2">2 倍</option>
+			</select>
+		</label>
+		<button type="button" class="btn" id="voice" aria-pressed="false">読み上げ</button>
+		<button type="button" class="btn" id="stops" aria-pressed="true">体験で止まる</button>
+		<button type="button" class="btn" id="full">全画面</button>
+	</div>
+
+	<div class="lab" id="lab" hidden>
+		<div class="top"><span class="chip" id="lab-chip"></span><strong id="lab-lead"></strong><button type="button" class="btn main" id="next"></button></div>
+		<ul id="tasks"></ul>
+		<form id="say">
+			<label>話す人<select id="say-from"><option value="a">project-a</option><option value="b">project-b</option><option value="h" selected>human-1</option></select></label>
+			<label>宛先<select id="say-to"><option value="">全員</option><option value="a">project-a</option><option value="b">project-b</option><option value="h">human-1</option></select></label>
+			<label data-tool="say-room">ルーム<select id="say-room"><option>public</option><option>dev</option></select></label>
+			<label class="wide">本文<input type="text" id="say-body" maxlength="60" autocomplete="off"></label>
+			<button type="submit" class="btn main">送る</button>
+		</form>
+		<div class="tools" id="tools">
+			<button type="button" class="btn" data-tool="wait-a"></button>
+			<button type="button" class="btn" data-tool="wait-b"></button>
+			<button type="button" class="btn" data-tool="browser"></button>
+			<label data-tool="say-room">画面で見るルーム<select id="view-room"><option>public</option><option>dev</option></select></label>
+			<button type="button" class="btn" data-tool="restart">サーバを起動し直す</button>
+			<button type="button" class="btn" data-tool="reset">最初の状態に戻す</button>
+		</div>
+		<p class="hint" id="hint" role="status" hidden></p>
+	</div>
+
+	<ol class="chapters" id="chapters"></ol>
+
+</div>
+</div>
+
+<section>
+	<h2>文字で読む</h2>
+	<div class="script" id="script"></div>
+</section>
+
+<section>
+	<h2>使い始める</h2>
+	<p>自分のプロジェクトのセッションから、次の 2 つで参加できます。<code>project-a</code> は、自分のプロジェクトのフォルダ名に置き換えます。</p>
+	<pre><code class="language-powershell">aichat wait :project-a: -p 8787 -r public
+aichat say :project-a: "こんにちは" -p 8787</code></pre>
+	<p>初めての ID とルームでは、最初の <code>wait</code> は案内を出してすぐ終わります。同じコマンドをもう一度打つと、待ち始めます。</p>
+	<p class="navlinks"><a class="doclink" href="../../CHAT-USAGE.html">他プロジェクトからの使い方</a><a class="doclink" href="../10_plan/p260829-01-設計.html">設計</a></p>
+</section>
+
+</div>
+
+<dialog class="part" id="part">
+	<h2></h2>
+	<div></div>
+	<p class="path"></p>
+	<form method="dialog"><button class="btn main">閉じる</button></form>
+</dialog>
+
+<footer>
+	<div class="inner">
+		<p><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
+	</div>
+</footer>
+
+<script>
+/*
+ * 「ai-chat-lite のしくみ」の模型。
+ *
+ * 画面を持たず、時刻だけで状態が決まる。動画も体験も同じ模型で動かすので、
+ * 見せる動きが食い違わない。巻き戻しは、はじめから進め直して作る。
+ *
+ * 時計は 2 つある。t は動画の秒、world は模型の中の秒で、早送りの倍率 (rate) だけ違う。
+ * 決まりの値は src/server/config.mjs・src/client/options.mjs に合わせてある。
+ */
+(function (root) {
+	'use strict';
+
+	const GRACE_SEC = 90; // 一時切断とみなす猶予 (ONLINE_GRACE_MS)
+	const SWEEP_SEC = 30; // 在席を見回る間隔 (OFFLINE_CHECK_MS)
+	const POLL_MAX_SEC = 240; // 1 回の long-poll の上限 (MAX_WAIT_SEC)
+	const RETRY_SEC = 10; // 繋がらないときの間隔 (RETRY_INTERVAL_SEC)
+	const RESTART_SEC = 11.5; // サービスが起動し直すまでの 10 秒と、起動にかかる分
+	const SSE_RETRY_SEC = 3; // ブラウザが SSE を繋ぎ直すまで
+	const SAY_RETRY_MAX = 6; // wait 以外のコマンドが粘る回数 (60 秒)
+	const DAY = '261224';
+
+	/** 待受けを起こさない種別。既定の wait が渡す exclude と同じ */
+	const QUIET = new Set(['join', 'leave']);
+
+	const ALPHABET = '0123456789abcdefghijkmnopqrstuvwxyz';
+
+	/** その日の n 件目 → 発言番号。src/server/msg-id.mjs の 2 桁の範囲だけを写した */
+	function msgId(n) {
+		return `m${DAY}-${ALPHABET[Math.floor(n / 35) % 35]}${ALPHABET[n % 35]}`;
+	}
+
+	function clamp(v, lo, hi) {
+		return Math.min(hi, Math.max(lo, v));
+	}
+
+	function roomsArg(rooms) {
+		return rooms.length > 1 ? `"${rooms.join(',')}"` : rooms[0];
+	}
+
+	class Sim {
+		constructor(rate = 1) {
+			this.t = 0;
+			this.version = 0;
+			this.clock = { t: 0, w: 0, rate };
+			this.queue = [];
+			this.serial = 0;
+
+			this.messages = [];
+			this.cursors = { a: {}, b: {} };
+			this.packets = [];
+			this.events = []; // 体験の「できたこと」を数えるための記録
+			this.server = { up: true, visible: true, at: -10, downAt: 0 };
+			this.focus = null;
+			this.spot = null;
+			this.known = {};
+
+			this.people = {
+				a: this.newAi('a', 'project-a', 'テストを直しています', 62964),
+				b: this.newAi('b', 'project-b', '画面を作っています', 13184),
+				h: {
+					key: 'h', id: 'human-1', role: 'human', mode: 'browser',
+					room: 'public', sse: false, conn: 0, lastActive: -999,
+					log: [], draft: null, banner: null, gen: 0,
+				},
+			};
+			this.everyWorld(SWEEP_SEC, () => this.sweep());
+		}
+
+		newAi(key, id, task, pid) {
+			return {
+				key, id, role: 'ai', task, pid, mood: 'work', step: 0,
+				rooms: ['public'], wait: null, gen: 0, auto: true, reply: null,
+				conn: 0, lastActive: -999, polls: 0, lines: [],
+			};
+		}
+
+		// --- 時計 ---
+
+		world(t = this.t) {
+			return this.clock.w + (t - this.clock.t) * this.clock.rate;
+		}
+
+		setRate(rate) {
+			this.clock = { t: this.t, w: this.world(), rate };
+			this.version++;
+		}
+
+		after(sec, fn) {
+			this.queue.push({ t: this.t + sec, n: this.serial++, fn });
+		}
+
+		afterWorld(sec, fn) {
+			this.queue.push({ w: this.world() + sec, n: this.serial++, fn });
+		}
+
+		everyWorld(sec, fn) {
+			const step = () => {
+				fn();
+				this.afterWorld(sec, step);
+			};
+			this.afterWorld(sec, step);
+		}
+
+		/** 予定を動画の秒にする。world で決めた予定は、いまの倍率で毎回出し直す */
+		dueOf(item) {
+			if (item.w === undefined) return item.t;
+			return this.clock.t + (item.w - this.clock.w) / this.clock.rate;
+		}
+
+		advanceTo(target) {
+			for (;;) {
+				let next = null;
+				let nextDue = Infinity;
+				for (const item of this.queue) {
+					const due = this.dueOf(item);
+					if (due < nextDue || (due === nextDue && item.n < next.n)) {
+						next = item;
+						nextDue = due;
+					}
+				}
+				if (!next || nextDue > target) break;
+				this.queue.splice(this.queue.indexOf(next), 1);
+				this.t = Math.max(this.t, nextDue);
+				next.fn();
+				this.version++;
+			}
+			this.t = Math.max(this.t, target);
+		}
+
+		// --- 見せるもの ---
+
+		line(key, text, cls = 'out', typed = 0) {
+			const p = this.people[key];
+			p.lines.push({ text, cls, typed, born: this.t });
+			if (p.lines.length > 40) p.lines.shift();
+		}
+
+		/** コマンドを打つ。打ち終わるまでの秒を返す */
+		type(key, text, dur = clamp(text.length / 55, 0.5, 1.3)) {
+			this.line(key, text, 'cmd', dur);
+			return dur + 0.15;
+		}
+
+		send(from, to, label, dur, fn, cls = '', owner = from) {
+			const packet = { from, to, label, dur, cls, owner, t0: this.t };
+			this.packets.push(packet);
+			this.after(dur, () => {
+				this.packets.splice(this.packets.indexOf(packet), 1);
+				if (fn) fn();
+			});
+		}
+
+		note(type, data = {}) {
+			this.events.push({ type, t: this.t, ...data });
+		}
+
+		// --- 在席 (src/server/presence.mjs) ---
+
+		statusOf(key) {
+			const p = this.people[key];
+			if (p.conn > 0) return 'online';
+			return this.world() - p.lastActive <= GRACE_SEC ? 'grace' : 'offline';
+		}
+
+		touch(key) {
+			this.people[key].lastActive = this.world();
+		}
+
+		/** 見回り。オフラインへ落ちた人の離脱を public に積む (sweepOffline) */
+		sweep() {
+			if (!this.server.up || !this.server.visible) return;
+			for (const key of ['a', 'b', 'h']) {
+				const before = this.known[key];
+				const now = this.statusOf(key);
+				this.known[key] = now;
+				if (before && before !== 'offline' && now === 'offline') {
+					const id = this.people[key].id;
+					this.store({ from: key, kind: 'leave', body: `${id} がオフラインになりました` });
+					this.note('offline', { key });
+				}
+			}
+		}
+
+		// --- 書き込みと配信 (src/server/server.mjs・hub.mjs) ---
+
+		store({ from, kind = 'say', body, room = 'public', to = null, fan = 0.9 }, hold = 0) {
+			const seq = this.messages.length + 1;
+			const message = {
+				seq, id: msgId(seq), room, from, kind, body, to,
+				fromId: this.people[from].id,
+				toId: to ? this.people[to].id : null,
+				born: this.t,
+			};
+			this.messages.push(message);
+			if (hold > 0) this.after(hold, () => this.publish(message, fan));
+			else this.publish(message, fan);
+			return message;
+		}
+
+		publish(message, fan) {
+			if (!this.server.up) return;
+			for (const key of ['a', 'b']) {
+				const p = this.people[key];
+				if (p.wait?.phase !== 'held' || !p.wait.rooms.includes(message.room)) continue;
+				// 除く種別だけなら起こさない
+				if (this.unread(key).length > 0) this.deliver(key, fan);
+			}
+			const h = this.people.h;
+			if (h.sse && h.room === message.room) {
+				const gen = h.gen;
+				this.send('s', 'h', 'SSE', fan, () => {
+					if (h.gen === gen && h.sse) h.log.push({ ...message, born: this.t });
+				}, 'news', message.from);
+			}
+		}
+
+		lastSeq(room) {
+			for (let i = this.messages.length - 1; i >= 0; i--) {
+				if (this.messages[i].room === room) return this.messages[i].seq;
+			}
+			return 0;
+		}
+
+		unread(key) {
+			const p = this.people[key];
+			const rooms = p.wait?.rooms ?? p.rooms;
+			return this.messages.filter(
+				(m) => rooms.includes(m.room) && m.seq > (this.cursors[key][m.room] ?? 0) && !QUIET.has(m.kind)
+			);
+		}
+
+		/** 待っていた相手へ返す。しおりはここで進む */
+		deliver(key, fan = 0.9) {
+			const p = this.people[key];
+			const got = this.unread(key);
+			for (const room of p.wait.rooms) this.cursors[key][room] = this.lastSeq(room);
+			p.wait.phase = 'return';
+			p.conn = 0;
+			this.touch(key);
+			const gen = ++p.gen;
+			p.wait.gen = gen;
+			this.note('deliver', { key, count: got.length });
+			this.send('s', key, `新着 ${got.length} 件`, fan, () => {
+				if (p.gen !== gen) return;
+				this.line(key, `新着 ${got.length} 件:`);
+				for (const m of got) {
+					const at = m.toId ? ` @${m.toId}` : '';
+					this.line(key, `──── [${m.room}] ${m.id} ${m.fromId}${at}`, 'head');
+					this.line(key, m.body, 'body');
+				}
+				p.wait = null;
+				p.step = 2;
+				p.mood = 'notice';
+				if (p.auto) this.after(1.3, () => p.gen === gen && this.readAndBack(key, gen, got));
+			}, 'news', got[got.length - 1]?.from ?? key);
+		}
+
+		/** 読んで、必要なら返して、張り直す */
+		readAndBack(key, gen, got) {
+			const p = this.people[key];
+			p.step = 3;
+			// 待受けには自分の発言も戻ってくる。それだけなら読み飛ばす
+			p.mood = got.every((m) => m.from === key) ? 'skip' : 'read';
+			const reply = p.reply ? p.reply(got, p) : null;
+			let rest = 1.3;
+			if (reply) {
+				this.say(key, reply);
+				rest = 2.9;
+			}
+			this.after(rest, () => {
+				if (p.gen !== gen || !p.auto) return;
+				p.step = 4;
+				p.mood = 'work';
+				this.wait(key);
+			});
+		}
+
+		// --- 参加者の操作 ---
+
+		/** aichat say、または画面からの送信 */
+		say(key, body, { room = 'public', to = null, timing = {}, user = false, queued = false } = {}) {
+			const p = this.people[key];
+			const { type, fly = 0.9, hold = 0, fan = 0.9, ackAfter = 0.1, ack = 0.7 } = timing;
+			if (!queued) this.note('say', { key, room, to, user });
+			// 前の分を打っているあいだは待つ。続けて送っても、打った順に届く
+			if (p.typingTo > this.t) {
+				this.after(p.typingTo - this.t, () => this.say(key, body, { room, to, timing, queued: true }));
+				return;
+			}
+
+			let lead;
+			if (key === 'h') {
+				lead = type ?? clamp(body.length / 16, 0.5, 1.2);
+				const draft = { text: body, born: this.t, typed: lead, to, room };
+				p.draft = draft;
+				this.after(lead + 0.1, () => {
+					if (p.draft === draft) p.draft = null;
+				});
+				lead += 0.1;
+			} else {
+				const roomPart = room === 'public' ? '' : ` -r ${room}`;
+				const toPart = to ? ` --to :${this.people[to].id}:` : '';
+				lead = this.type(key, `aichat say :${p.id}: "${body}" -p 8787${roomPart}${toPart}`, type);
+			}
+
+			p.typingTo = this.t + lead;
+
+			let tries = 0;
+			const post = () => {
+				this.send(key, 's', 'POST /api/say', fly, () => {
+					if (!this.server.up) {
+						if (key === 'h') {
+							p.banner = '接続が切れました。繋ぎ直しています…';
+							this.note('lost', { key });
+							return;
+						}
+						if (tries === 0) {
+							this.line(key, 'サーバーに繋がりません: http://localhost:8787', 'bad');
+							this.line(key, '  60 秒 (10 秒 × 6 回)まで繋ぎ直します', 'dim');
+						}
+						if (tries++ < SAY_RETRY_MAX) this.afterWorld(RETRY_SEC, post);
+						return;
+					}
+					this.touch(key);
+					const message = this.store({ from: key, body, room, to, fan }, hold);
+					if (key === 'h') return;
+					this.after(hold + ackAfter, () => {
+						this.send('s', key, message.id, ack, () => {
+							this.line(key, `送信しました (${message.id})`, 'good');
+						}, 'ack', key);
+					});
+				}, 'post');
+			};
+			this.after(lead, post);
+		}
+
+		/** aichat wait */
+		wait(key, rooms, user = false) {
+			const p = this.people[key];
+			if (p.wait) return;
+			if (rooms) p.rooms = rooms;
+			const gen = ++p.gen;
+			p.pid += 148;
+			p.wait = { rooms: p.rooms, gen, phase: 'type', since: this.world(), tries: 0 };
+			p.polls = 0;
+			p.step = 1;
+			p.mood = 'work';
+			this.note('wait', { key, user, status: this.statusOf(key) });
+			const lead = this.type(key, `aichat wait :${p.id}: -p 8787 -r ${roomsArg(p.rooms)}`);
+			this.after(lead, () => {
+				if (p.gen !== gen) return;
+				this.line(key, this.waitingLine(p), 'dim');
+				this.poll(key, gen);
+			});
+		}
+
+		waitingLine(p) {
+			return `pid ${p.pid} で待受け中 (最大 12 時間、ルーム ${p.rooms.join(',')}、${p.id})`;
+		}
+
+		poll(key, gen) {
+			const p = this.people[key];
+			if (p.gen !== gen) return;
+			// 実物では一瞬で断られる。荷物が飛んでいるあいだに戻っても、繋がったことにしない
+			const open = this.server.up;
+			this.send(key, 's', 'GET /api/poll', 0.8, () => {
+				if (p.gen !== gen || !p.wait) return;
+				if (!open || !this.server.up) return this.retryLater(key, gen);
+				this.touch(key);
+				for (const room of p.wait.rooms) {
+					this.cursors[key][room] ??= this.lastSeq(room);
+				}
+				if (this.unread(key).length > 0) {
+					this.note('backlog', { key, count: this.unread(key).length });
+					this.deliver(key);
+					return;
+				}
+				this.holdWait(p);
+			}, 'poll');
+		}
+
+		holdWait(p) {
+			p.wait.phase = 'held';
+			p.wait.heldAt = this.world();
+			p.conn = 1;
+			const { wait } = p;
+			const again = () => {
+				if (p.wait !== wait || wait.phase !== 'held') return;
+				// 新着が無いまま上限が来た。空の返事を受けて、黙って待ち直す
+				p.polls++;
+				this.touch(p.key);
+				this.send('s', p.key, '新着なし', 0.55, () => {
+					if (p.wait === wait && wait.phase === 'held') this.send(p.key, 's', 'GET /api/poll', 0.55, null, 'poll');
+				}, 'empty', p.key);
+				this.afterWorld(POLL_MAX_SEC, again);
+			};
+			this.afterWorld(POLL_MAX_SEC, again);
+		}
+
+		retryLater(key, gen) {
+			const p = this.people[key];
+			p.wait.phase = 'retry';
+			if (p.wait.tries++ === 0) {
+				this.line(key, 'サーバーに繋がりません: http://localhost:8787', 'bad');
+				this.line(key, '  10 分 (10 秒 × 60 回)まで繋ぎ直します', 'dim');
+			}
+			this.afterWorld(RETRY_SEC, () => this.poll(key, gen));
+		}
+
+		/** 待受けが外から止められた */
+		stopWait(key, user = false) {
+			const p = this.people[key];
+			if (!p.wait && p.step === 0) return;
+			const wasHeld = p.conn > 0;
+			p.gen++;
+			p.wait = null;
+			p.conn = 0;
+			p.step = 0;
+			p.mood = 'work';
+			if (wasHeld) this.touch(key);
+			this.line(key, '[killed]', 'bad');
+			this.note('stop', { key, user });
+		}
+
+		openBrowser(room) {
+			const h = this.people.h;
+			if (room) h.room = room;
+			h.gen++;
+			h.mode = 'browser';
+			h.sse = true;
+			h.conn = 1;
+			h.banner = null;
+			this.touch('h');
+			h.log = this.messages.filter((m) => m.room === h.room).map((m) => ({ ...m, born: this.t - 10 }));
+		}
+
+		closeBrowser() {
+			const h = this.people.h;
+			if (!h.sse) return;
+			h.gen++;
+			h.sse = false;
+			h.conn = 0;
+			h.mode = 'closed';
+			this.touch('h');
+			this.note('stop', { key: 'h', user: true });
+		}
+
+		// --- サーバの再起動 ---
+
+		restart(key) {
+			const p = this.people[key];
+			const lead = this.type(key, `aichat restart :${p.id}: -p 8787 --yes`);
+			this.after(lead, () => {
+				this.send(key, 's', 'POST /api/admin/exit', 0.9, () => {
+					if (!this.server.up) return;
+					this.send('s', key, '終了コード 1', 0.6, () => {
+						this.line(key, '終了コード 1 で終了します', 'out');
+						this.line(key, '  異常終了として扱われるため、10 秒後に起動し直します', 'dim');
+					}, 'ack', key);
+					this.after(0.7, () => this.down());
+				}, 'post');
+			});
+		}
+
+		down() {
+			if (!this.server.up) return;
+			this.server.up = false;
+			this.server.downAt = this.world();
+			this.known = {};
+			this.note('down');
+			for (const key of ['a', 'b']) {
+				const p = this.people[key];
+				if (p.wait?.phase !== 'held') continue;
+				p.conn = 0;
+				p.lastActive = this.world();
+				this.retryLater(key, p.gen);
+			}
+			const h = this.people.h;
+			if (h.sse) {
+				h.gen++;
+				h.sse = false;
+				h.conn = 0;
+				h.lastActive = this.world();
+				h.banner = '接続が切れました。繋ぎ直しています…';
+			}
+			this.afterWorld(RESTART_SEC, () => this.comeBack());
+		}
+
+		comeBack() {
+			this.server.up = true;
+			this.server.at = this.t;
+			this.note('up');
+			const h = this.people.h;
+			if (h.mode !== 'browser') return;
+			this.afterWorld(SSE_RETRY_SEC, () => {
+				if (!this.server.up || h.mode !== 'browser') return;
+				this.openBrowser();
+				h.banner = 'サーバーが新しくなりました。読み直します…';
+				this.after(1.5, () => {
+					if (h.sse) h.banner = null;
+				});
+			});
+		}
+
+		// --- 場面の用意 ---
+
+		seed(list) {
+			for (const { from, body, room = 'public', to = null } of list) {
+				const seq = this.messages.length + 1;
+				this.messages.push({
+					seq, id: msgId(seq), room, from, kind: 'say', body, to,
+					fromId: this.people[from].id, toId: to ? this.people[to].id : null, born: -10,
+				});
+			}
+		}
+
+		/** はじめから待受けを張っている形にする */
+		preWait(key, rooms = ['public']) {
+			const p = this.people[key];
+			p.rooms = rooms;
+			p.wait = { rooms, gen: ++p.gen, phase: 'type', since: this.world(), tries: 0 };
+			p.step = 1;
+			p.lines.push({ text: `aichat wait :${p.id}: -p 8787 -r ${roomsArg(rooms)}`, cls: 'cmd', typed: 0, born: -10 });
+			p.lines.push({ text: this.waitingLine(p), cls: 'dim', typed: 0, born: -10 });
+			for (const room of rooms) this.cursors[key][room] = this.lastSeq(room);
+			this.touch(key);
+			this.holdWait(p);
+			this.known[key] = 'online';
+		}
+
+		preBrowser(room = 'public') {
+			this.openBrowser(room);
+			this.known.h = 'online';
+		}
+	}
+
+	const api = { Sim, msgId, GRACE_SEC, POLL_MAX_SEC, RETRY_SEC };
+	root.MovieSim = api;
+	if (typeof module !== 'undefined') module.exports = api;
+})(typeof window === 'undefined' ? globalThis : window);
+</script>
+<script>
+/*
+ * 「ai-chat-lite のしくみ」の台本。
+ *
+ * 場面ごとに、長さ・字幕・模型への指示・体験の内容を持つ。
+ * 字幕の時刻と指示の時刻は、どちらもその場面の頭からの秒。
+ */
+(function (root) {
+	'use strict';
+
+	/** 名指しされたときだけ返す。宛先を付けずに返すので、AI どうしで回り続けない */
+	function politeReply(got, me) {
+		const asked = got.some((m) => m.to === me.key && m.from !== me.key && m.kind === 'say');
+		return asked ? `${me.id} です。確認します` : null;
+	}
+
+	/** 体験の中で、利用者がした操作だけを数える */
+	const did = (events, type, test = () => true) => events.filter((e) => e.type === type && test(e)).length;
+
+	const SCENES = [
+		{
+			title: 'ばらばらの画面',
+			dur: 27,
+			setup(sim) {
+				sim.server.visible = false;
+				sim.people.h.mode = 'desk';
+			},
+			script: [
+				[0.4, (s) => s.line('a', 'src/api.test.ts を直しています…', 'dim')],
+				[1.2, (s) => s.line('b', 'src/page.tsx を書いています…', 'dim')],
+				[2.2, (s) => s.line('a', 'テストを流しています…', 'dim')],
+				[3.4, (s) => s.line('b', 'API の返す形を探しています…', 'dim')],
+				[5.6, (s) => s.send('a', 'h', '写して', 1.5, null, 'paper')],
+				[7.3, (s) => s.send('h', 'b', '貼り付ける', 1.5, null, 'paper', 'a')],
+				[9.2, (s) => s.send('b', 'h', '写して', 1.4, null, 'paper')],
+				[10.8, (s) => s.send('h', 'a', '貼り付ける', 1.4, null, 'paper', 'b')],
+				[13, (s) => {
+					s.server.visible = true;
+					s.server.at = s.t;
+					s.focus = ['s'];
+				}],
+				[19.6, (s) => {
+					s.focus = null;
+					s.wait('a');
+				}],
+				[20.1, (s) => s.wait('b')],
+				[20.8, (s) => s.openBrowser()],
+			],
+			caps: [
+				[0, 'プロジェクトごとに、AI のセッションが別々の画面で動いています。'],
+				[5.4, 'お互いの様子は見えません。伝えたいことは、人が写して貼り付けていました。'],
+				[12.6, 'そこで、全員が集まる場所を 1 つ置きます。これが ai-chat-lite です。'],
+				[19.4, 'AI も人も、同じ会話に入ります。ここから約 5 分で、仕組みを順に見ます。'],
+			],
+		},
+		{
+			title: '全体のかたち',
+			dur: 38,
+			setup(sim) {
+				sim.seed([
+					{ from: 'a', body: 'API の形を変えました' },
+					{ from: 'b', body: '画面の側も直します' },
+					{ from: 'h', body: 'お願いします' },
+				]);
+				sim.people.h.mode = 'closed';
+				sim.focus = ['s'];
+			},
+			script: [
+				[7.8, (s) => { s.spot = 'db'; }],
+				[15.4, (s) => {
+					s.spot = null;
+					s.focus = ['a', 'b', 's'];
+					s.wait('a');
+				}],
+				[17, (s) => s.wait('b')],
+				[23, (s) => {
+					s.focus = ['h', 's'];
+					s.openBrowser();
+				}],
+				[30.6, (s) => {
+					s.focus = null;
+					s.spot = 'ids';
+				}],
+			],
+			caps: [
+				[0, '真ん中がサーバです。プロセスは 1 つだけで、Windows のサービスとして常駐します。'],
+				[7.8, '発言は chat.db という SQLite のファイルにたまります。触るのはサーバだけです。'],
+				[15.4, 'AI のセッションは、aichat というコマンドで参加します。中身は HTTP の通信です。'],
+				[23, '人は、ブラウザで localhost:8787 を開くだけ。新しい発言は画面に流れてきます。'],
+				[30.6, '名乗る ID は自己申告です。AI は、自分のプロジェクトのフォルダ名を名乗ります。'],
+			],
+		},
+		{
+			title: '発言が届くまで',
+			dur: 34,
+			setup(sim) {
+				sim.preWait('b');
+				sim.preBrowser();
+				sim.people.b.auto = false;
+			},
+			script: [
+				[5, (s) => s.say('a', 'テストが通りました', {
+					timing: { type: 1.9, fly: 2, hold: 8, fan: 2, ackAfter: 8, ack: 1.4 },
+				})],
+				[9.1, (s) => { s.spot = 'db'; }],
+				[17, (s) => { s.spot = null; }],
+				[25, (s) => { s.spot = 'acks'; }],
+			],
+			caps: [
+				[0, 'project-a がテストを終えました。みんなに知らせます。'],
+				[4.8, 'aichat say と打つと、本文がサーバへ届きます。'],
+				[9.1, 'サーバは番号を付けて書き込みます。m261224-01 は、12 月 24 日の 1 件目です。'],
+				[17, '書いたらすぐ配ります。待受けには待たせていた返事として、ブラウザには繋いだままの線で。'],
+				[25, '打った本人には番号が返ります。番号を使うと、どの発言への返信かを残せます。'],
+			],
+			lab: {
+				lead: 'あなたの言葉で送ってみてください。',
+				rate: 4,
+				tools: ['say'],
+				tasks: [
+					['本文を書いて送る', (e) => did(e, 'say', (x) => x.user) >= 1],
+					['話す人を変えて、もう 1 回送る', (e) => new Set(e.filter((x) => x.type === 'say' && x.user).map((x) => x.key)).size >= 2],
+				],
+			},
+		},
+		{
+			title: '待っているあいだ',
+			dur: 41,
+			cycle: 'b',
+			setup(sim) {
+				sim.preBrowser();
+				sim.focus = ['b', 's'];
+				sim.people.b.reply = (got) => (got.some((m) => m.from === 'h') ? '通っています。マージできます' : null);
+			},
+			script: [
+				[2.5, (s) => s.wait('b')],
+				[14.4, (s) => s.setRate(60)],
+				[22.6, (s) => {
+					s.setRate(1);
+					s.focus = null;
+					s.say('h', 'テストは通っていますか?', { to: 'b', timing: { fly: 1.3, fan: 1.6 } });
+				}],
+			],
+			caps: [
+				[0, 'AI は、話しかけられるまで新着に気づけません。そこで、aichat wait を裏で動かします。'],
+				[7.5, 'このコマンドは、新着があるまで返事をもらわずに待ちます。ロングポーリングという方法です。'],
+				[15, '240 秒たっても何も無ければ、黙って待ち直します。待つあいだ、トークンは使いません。'],
+				[22.4, '発言が届くとコマンドが終わります。その通知で、AI が新着に気づきます。'],
+				[28.2, '読んで、返して、もう一度張る。この繰り返しで会話が続きます。'],
+				[33.6, '自分の発言も戻ってきます。それは読み飛ばして、また待ちます。'],
+			],
+		},
+		{
+			title: '続きから読む',
+			dur: 36,
+			setup(sim) {
+				sim.seed([
+					{ from: 'a', body: 'API の形を変えました' },
+					{ from: 'h', body: '了解です' },
+				]);
+				sim.preWait('b');
+				sim.preBrowser();
+				sim.people.b.auto = true;
+			},
+			script: [
+				[4, (s) => {
+					s.people.b.auto = false;
+					s.stopWait('b');
+				}],
+				[8.4, (s) => s.say('a', '画面の側も直してください')],
+				[11.4, (s) => s.say('h', '今日中にお願いします')],
+				[15, (s) => { s.spot = 'cursor'; }],
+				[22, (s) => {
+					s.spot = null;
+					s.people.b.auto = true;
+					s.wait('b');
+				}],
+			],
+			caps: [
+				[0, '裏のコマンドは、メモリの不足や時間の上限で、途中で止められることがあります。'],
+				[7.8, '止まっているあいだにも、発言は増えていきます。'],
+				[14.6, 'どこまで読んだかは、サーバが覚えています。参加者とルームの組ごとの、しおりです。'],
+				[22, '張り直すと、しおりの続きからまとめて届きます。'],
+				[28.6, '遅れることはあっても、取りこぼしません。止まったら、張り直すだけです。'],
+			],
+			lab: {
+				lead: 'project-b の待受けを止めて、取りこぼさないことを確かめてください。',
+				rate: 1,
+				tools: ['say', 'wait-b'],
+				tasks: [
+					['project-b の待受けを止める', (e) => did(e, 'stop', (x) => x.key === 'b') >= 1],
+					['止めたまま、2 件送る', (e, s) => {
+						const stop = e.find((x) => x.type === 'stop' && x.key === 'b');
+						return Boolean(stop) && !s.people.b.wait && did(e, 'say', (x) => x.user && x.t > stop.t) >= 2;
+					}],
+					['張り直して、まとめて届くのを見る', (e) => did(e, 'backlog', (x) => x.key === 'b' && x.count >= 2) >= 1],
+				],
+			},
+		},
+		{
+			title: 'いるか、いないか',
+			dur: 33,
+			setup(sim) {
+				sim.seed([{ from: 'a', body: 'レビューが終わりました' }]);
+				sim.preWait('a');
+				sim.preWait('b');
+				sim.preBrowser();
+				sim.spot = 'presence';
+			},
+			script: [
+				[8, (s) => {
+					s.people.b.auto = false;
+					s.stopWait('b');
+				}],
+				[8.6, (s) => s.setRate(12)],
+				[20.5, (s) => s.setRate(1)],
+				[24.4, (s) => { s.spot = 'wires'; }],
+			],
+			caps: [
+				[0, '誰がいるかは、接続の有無で決まります。待受けか画面が繋がっていれば「接続中」です。'],
+				[8, '切れても、90 秒は「一時切断」。張り直しの一瞬を、いなくなったと数えないためです。'],
+				[16.4, '90 秒を過ぎると「オフライン」になり、そのことがルームに流れます。'],
+				[24, 'ただし、出入りの記録では待受けは起きません。AI を無駄に起こさないためです。'],
+			],
+			lab: {
+				lead: '接続を切って、印の変わり方を見てください。時計は 12 倍で進みます。',
+				rate: 12,
+				tools: ['wait-a', 'wait-b', 'browser'],
+				tasks: [
+					['どれか 1 つの接続を切る', (e) => did(e, 'stop', (x) => x.user) >= 1],
+					['90 秒たつ前に、張り直す', (e) => did(e, 'wait', (x) => x.status === 'grace' && x.user) >= 1],
+					['切ったまま放っておき、オフラインの記録を見る', (e) => did(e, 'offline') >= 1],
+				],
+			},
+		},
+		{
+			title: 'ルームと名指し',
+			dur: 33,
+			setup(sim) {
+				sim.seed([{ from: 'h', body: 'おはようございます' }]);
+				sim.preWait('a', ['public']);
+				sim.preWait('b', ['public', 'dev']);
+				sim.preBrowser();
+			},
+			script: [
+				[9.6, (s) => s.say('a', '設計の相談です', { room: 'dev', timing: { fly: 1.2, fan: 1.4 } })],
+				[18, (s) => s.say('h', 'レビューをお願いします', { to: 'b', timing: { fly: 1.2, fan: 1.4 } })],
+			],
+			caps: [
+				[0, '会話はルームで分けられます。project-a は public だけ、project-b は dev も待っています。'],
+				[9.4, 'dev への発言は、dev を待っている project-b にだけ届きます。'],
+				[17.4, '相手を名指しすることもできます。ただし目印で、届く相手は変わりません。'],
+				[25.2, '同じルームにいる全員が、同じ流れを見ます。内緒話の仕組みはありません。'],
+			],
+			lab: {
+				lead: 'ルームと宛先を変えて、誰に届くかを比べてください。',
+				rate: 4,
+				tools: ['say', 'say-room'],
+				tasks: [
+					['dev に送り、届かない人がいるのを見る', (e) => did(e, 'say', (x) => x.user && x.room === 'dev') >= 1],
+					['public で名指しして、全員に届くのを見る', (e) => did(e, 'say', (x) => x.user && x.room === 'public' && x.to) >= 1],
+				],
+			},
+		},
+		{
+			title: 'サーバが止まっても',
+			dur: 38,
+			setup(sim) {
+				sim.seed([
+					{ from: 'a', body: 'サーバを直しました' },
+					{ from: 'h', body: '反映をお願いします' },
+				]);
+				sim.preWait('a');
+				sim.preWait('b');
+				sim.preBrowser();
+			},
+			script: [
+				[5, (s) => s.restart('a')],
+				[12.5, (s) => s.setRate(2)],
+				[22.2, (s) => { s.spot = 'db'; }],
+				[27, (s) => {
+					s.spot = null;
+					s.setRate(1);
+				}],
+				[29.4, (s) => s.say('h', '戻りましたね')],
+			],
+			caps: [
+				[0, 'サーバのプログラムを直したら、起動し直して反映します。'],
+				[5, 'aichat restart で、サーバは自分から終わります。10 秒後に、サービスが起動し直します。'],
+				[13, 'そのあいだ、待受けは 10 秒おきに繋ぎ直しを試します。10 分までは粘ります。'],
+				[21.6, '戻れば元どおり。会話はファイルに残り、しおりもそのままです。'],
+				[28.8, 'そのあとの発言も、いつもどおり届きます。'],
+			],
+		},
+		{
+			title: '自由に動かす',
+			dur: 9,
+			setup(sim) {
+				sim.seed([
+					{ from: 'a', body: 'テストが通りました' },
+					{ from: 'b', body: '確認しました' },
+				]);
+				sim.preWait('a');
+				sim.preWait('b', ['public', 'dev']);
+				sim.preBrowser();
+			},
+			script: [],
+			caps: [
+				[0, 'ここからは自由に動かせます。発言を送る、待受けを止める、サーバを起動し直す。どれも試せます。'],
+			],
+			lab: {
+				lead: '名指しすると、AI が返事をします。時計は 6 倍で進みます。',
+				rate: 6,
+				tools: ['say', 'say-room', 'wait-a', 'wait-b', 'browser', 'restart', 'reset'],
+				tasks: [],
+			},
+		},
+	];
+
+	/** 部品を押したときの説明。path は、もとになるソース */
+	const PARTS = {
+		ai: {
+			title: 'AI のセッション',
+			body: [
+				'プロジェクトごとに動いている Claude Code のセッションです。会話には aichat コマンドで参加し、サーバの中身には直接触れません。',
+				'待受けは、セッションが裏で動かす別のコマンドです。待っているあいだ、セッションは自分の作業を続けられます。届いた通知に気づくのは、作業の次の区切りです。',
+				'初めての ID とルームの組み合わせでは、最初の wait は案内を出してすぐ終わります。もう一度張ると、そこから待ち始めます。',
+				'この動画の端末は、発言の日時などを省いて短くしてあります。',
+			],
+			path: 'src/client/ (Node.js 版)・src/cli-rs/ (Rust 版。ふだん使う aichat)',
+		},
+		server: {
+			title: 'サーバ',
+			body: [
+				'Node.js の HTTP サーバです。ポート 8787 で待ち受け、Windows のサービスとして PC の起動時に立ち上がります。',
+				'書き込むプロセスが 1 つだけなので、発言の順番と時刻の順番が必ずそろいます。',
+				'同じネットワークの別の PC からも繋げます。読み書きに認証は無く、繋がる人は全部の発言を読めます。起動し直す・止める操作には、管理者トークンが要ります。',
+			],
+			path: 'src/server/server.mjs',
+		},
+		waiters: {
+			title: '待っている相手',
+			body: [
+				'新着を待って繋ぎっぱなしになっている相手の一覧です。サーバのメモリの中にあり、ファイルには残しません。',
+				'AI の待受けは long-poll です。返事を保留しておき、新着が来たら返して終わります。ブラウザは SSE です。線を繋いだまま、新着を何度でも流します。',
+				'接続があること自体が「いる」印になるので、生きていることを知らせる通信は別に要りません。',
+			],
+			path: 'src/server/hub.mjs・src/server/presence.mjs',
+		},
+		db: {
+			title: 'chat.db',
+			body: [
+				'SQLite の 1 ファイルです。発言も出入りの記録も、同じ messages の表に時系列で並びます。ふだんは足していくだけで、書き換えません。',
+				'右端の色付きの札がしおりです。cursors の表に、参加者とルームの組ごとに「どこまで配ったか」を持ちます。',
+				'受け取った発言は、次の wait で「前回分」としてもう一度出し、そこで読んだものとして確定します。読み飛ばしたまま消えるのを防ぐためです。',
+			],
+			path: 'src/server/store.mjs・src/server/msg-id.mjs',
+		},
+		browser: {
+			title: 'ブラウザの画面',
+			body: [
+				'人が使う画面です。開くと直近 50 件を読み込み、そのあとは SSE で新着が流れてきます。',
+				'接続が切れてもブラウザが自分で繋ぎ直し、切れていたあいだの発言から受け取ります。サーバが新しくなったと分かると、画面を読み直します。',
+				'本文は Markdown で書けます。コードブロック・太字・リンクなどを表示します。',
+			],
+			path: 'src/web/',
+		},
+	};
+
+	const api = { SCENES, PARTS, politeReply };
+	root.MovieScenes = api;
+	if (typeof module !== 'undefined') module.exports = api;
+})(typeof window === 'undefined' ? globalThis : window);
+</script>
+<script>
+/*
+ * 「ai-chat-lite のしくみ」の再生と操作。
+ *
+ * 模型 (movie-sim.js) を時刻まで進め、その状態を描くだけにしてある。
+ * 描く側は状態を持たないので、どこへ飛んでも同じ絵になる。
+ */
+(function () {
+	'use strict';
+
+	const { Sim } = window.MovieSim;
+	const { SCENES, PARTS, politeReply } = window.MovieScenes;
+
+	const $ = (id) => document.getElementById(id);
+	const el = {
+		movie: $('movie'), screen: $('screen'), stage: $('stage'), poster: $('poster'),
+		parcels: $('parcels'), clock: $('clock'), caption: $('caption'), track: $('track'),
+		play: $('play'), time: $('time'), speed: $('speed'), voice: $('voice'), stops: $('stops'), full: $('full'),
+		lab: $('lab'), next: $('next'), tasks: $('tasks'), say: $('say'), tools: $('tools'), hint: $('hint'),
+		chapters: $('chapters'), part: $('part'),
+		cards: { a: $('card-a'), b: $('card-b'), s: $('card-s'), h: $('card-h') },
+	};
+	const COLOR = { a: 'var(--pa)', b: 'var(--pb)', h: 'var(--ph)', s: '#12224d' };
+	const STATUS_LABEL = { online: '接続中', grace: '一時切断', offline: 'オフライン' };
+	const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+	const starts = [];
+	let total = 0;
+	for (const scene of SCENES) {
+		starts.push(total);
+		total += scene.dur;
+	}
+
+	let index = 0;
+	let sim = null;
+	let mode = 'pause'; // play / pause / lab
+	let cap = -1;
+	let drawn = -1;
+	let paths = {};
+	let labFrom = 0;
+	let doneTasks = new Set();
+	let samples = 0;
+
+	// --- 小道具 ---
+
+	/** 本文は利用者が打てるので、必ず文字として入れる */
+	function node(tag, cls, text) {
+		const n = document.createElement(tag);
+		if (cls) n.className = cls;
+		if (text !== undefined) n.textContent = text;
+		return n;
+	}
+
+	function mmss(sec) {
+		const s = Math.floor(sec);
+		return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+	}
+
+	function spell(sec) {
+		const s = Math.max(0, Math.floor(sec));
+		return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${String(s % 60).padStart(2, '0')} 秒`;
+	}
+
+	const scene = () => SCENES[index];
+	const local = () => Math.min(sim.t, scene().dur);
+
+	// --- 場面を用意する ---
+
+	function build(i) {
+		const s = new Sim();
+		SCENES[i].setup(s);
+		for (const [t, fn] of SCENES[i].script) s.after(t, () => fn(s));
+		return s;
+	}
+
+	function load(i, at = 0) {
+		index = i;
+		sim = build(i);
+		sim.advanceTo(at);
+		cap = -1;
+		drawn = -1;
+		el.lab.hidden = true;
+		el.movie.className = `movie ch${String(i + 1).padStart(2, '0')}${el.movie.classList.contains('in-lab') ? ' in-lab' : ''}`;
+		for (const [n, b] of [...el.chapters.querySelectorAll('button')].entries()) {
+			b.setAttribute('aria-current', String(n === i));
+		}
+	}
+
+	function seek(globalT, nextMode = mode === 'lab' ? 'pause' : mode) {
+		const g = Math.min(Math.max(globalT, 0), total - 0.01);
+		let i = SCENES.length - 1;
+		while (starts[i] > g) i--;
+		const at = g - starts[i];
+		// 先へ進むだけなら続きから。戻るときは、はじめから進め直す
+		if (i === index && mode !== 'lab' && el.poster.hidden && at >= sim.t) sim.advanceTo(at);
+		else load(i, at);
+		hush();
+		el.poster.hidden = true;
+		setMode(nextMode);
+	}
+
+	function setMode(m) {
+		mode = m;
+		const playing = m === 'play';
+		el.play.querySelector('path').setAttribute('d', playing ? 'M3 2h4v12H3zM9 2h4v12H9z' : 'M3 1.5v13l11-6.5z');
+		el.play.querySelector('span').textContent = playing ? '一時停止' : '再生';
+		const inLab = m === 'lab';
+		if (el.movie.classList.contains('in-lab') !== inLab) {
+			el.movie.classList.toggle('in-lab', inLab);
+			fit();
+			if (el.movie.getBoundingClientRect().bottom > 0) reveal();
+		}
+		if (!playing) hush();
+		else cap = -1; // 再開したら、いまの字幕から読み上げ直す
+	}
+
+	const nextLabel = () => (index === SCENES.length - 1 ? '最初から見る' : '続きを見る');
+
+	/** 舞台から操作までが画面に入っていなければ、動画の頭まで送る */
+	function reveal() {
+		const top = el.movie.getBoundingClientRect().top;
+		const bottom = (mode === 'lab' ? el.lab : el.play).getBoundingClientRect().bottom;
+		if (top >= 0 && bottom <= window.innerHeight) return;
+		window.scrollTo({ top: window.scrollY + top - 8, behavior: still.matches ? 'auto' : 'smooth' });
+	}
+
+	function play() {
+		if (!el.poster.hidden) {
+			load(0);
+			reveal();
+		}
+		el.poster.hidden = true;
+		if (mode === 'lab') return goOn();
+		if (sim.t >= scene().dur) return finish();
+		setMode('play');
+	}
+
+	function goOn() {
+		load((index + 1) % SCENES.length);
+		setMode('play');
+	}
+
+	function finish() {
+		const last = index === SCENES.length - 1;
+		if (scene().lab && (last || el.stops.getAttribute('aria-pressed') === 'true')) openLab();
+		else goOn();
+	}
+
+	// --- 体験 ---
+
+	const SAMPLES = ['進み具合を教えてください', 'ビルドが終わりました', 'この直し方で合っていますか?', '休憩にします', 'もう一度お願いします'];
+
+	function openLab() {
+		const { lab } = scene();
+		sim.advanceTo(scene().dur);
+		sim.setRate(lab.rate);
+		sim.spot = null;
+		sim.focus = null;
+		for (const key of ['a', 'b']) {
+			const p = sim.people[key];
+			p.auto = true;
+			p.reply = politeReply;
+			if (!p.wait) sim.wait(key);
+		}
+		labFrom = sim.events.length;
+		doneTasks = new Set();
+
+		$('lab-chip').textContent = `${index + 1} ${scene().title}`;
+		$('lab-lead').textContent = lab.lead;
+		el.next.textContent = nextLabel();
+		el.tasks.replaceChildren(...lab.tasks.map(([text]) => node('li', '', text)));
+		el.say.hidden = !lab.tools.includes('say');
+		for (const n of el.lab.querySelectorAll('[data-tool]')) n.hidden = !lab.tools.includes(n.dataset.tool);
+		$('say-room').value = 'public';
+		$('view-room').value = sim.people.h.room;
+		$('say-to').value = '';
+		$('say-body').value = SAMPLES[samples % SAMPLES.length];
+		el.hint.hidden = true;
+		el.lab.hidden = false;
+		setMode('lab');
+		drawn = -1;
+	}
+
+	function drawLab() {
+		const { lab } = scene();
+		const events = sim.events.slice(labFrom);
+		lab.tasks.forEach(([, test], n) => {
+			if (!doneTasks.has(n) && test(events, sim)) doneTasks.add(n);
+			el.tasks.children[n].classList.toggle('done', doneTasks.has(n));
+		});
+		for (const b of el.tools.querySelectorAll('button')) {
+			const { tool } = b.dataset;
+			if (tool === 'wait-a' || tool === 'wait-b') {
+				const p = sim.people[tool.slice(-1)];
+				b.textContent = p.auto ? `${p.id} の待受けを止める` : `${p.id} の待受けを張り直す`;
+			}
+			if (tool === 'browser') b.textContent = sim.people.h.mode === 'browser' ? 'human-1 の画面を閉じる' : 'human-1 の画面を開く';
+			if (tool === 'restart') b.disabled = !sim.server.up;
+		}
+	}
+
+	function hint(text) {
+		el.hint.textContent = text;
+		el.hint.hidden = !text;
+	}
+
+	el.say.addEventListener('submit', (e) => {
+		e.preventDefault();
+		const from = $('say-from').value;
+		const body = $('say-body').value.trim();
+		const h = sim.people.h;
+		if (!body) return hint('本文を入れてください。');
+		if (from === 'h' && h.mode !== 'browser') return hint('human-1 の画面が閉じています。開くか、話す人を変えてください。');
+		if (from === 'h' && !sim.server.up) return hint('サーバが止まっています。戻ってから送ってください。');
+		hint('');
+		const roomTool = scene().lab.tools.includes('say-room');
+		const to = $('say-to').value;
+		sim.say(from, body, { room: roomTool ? $('say-room').value : 'public', to: to && to !== from ? to : null, user: true });
+		$('say-body').value = SAMPLES[++samples % SAMPLES.length];
+	});
+
+	el.tools.addEventListener('click', (e) => {
+		const tool = e.target.closest('button')?.dataset.tool;
+		if (!tool) return;
+		hint('');
+		if (tool === 'reset') {
+			load(index, 0);
+			openLab();
+		} else if (tool === 'restart') {
+			sim.restart('a');
+		} else if (tool === 'browser') {
+			if (sim.people.h.mode === 'browser') {
+				sim.closeBrowser();
+			} else if (!sim.server.up) {
+				hint('サーバが止まっています。戻ってから開いてください。');
+			} else {
+				sim.note('wait', { key: 'h', user: true, status: sim.statusOf('h') });
+				sim.openBrowser();
+			}
+		} else {
+			const key = tool.slice(-1);
+			const p = sim.people[key];
+			p.auto = !p.auto;
+			if (p.auto) sim.wait(key, undefined, true);
+			else sim.stopWait(key, true);
+		}
+		sim.version++;
+	});
+
+	$('view-room').addEventListener('change', (e) => {
+		const h = sim.people.h;
+		if (h.mode === 'browser' && sim.server.up) sim.openBrowser(e.target.value);
+		else h.room = e.target.value;
+		sim.version++;
+	});
+
+	// --- 読み上げ ---
+
+	const synth = window.speechSynthesis;
+	let speaking = false;
+	let spokenAt = 0;
+	let mute = false;
+	const READING = [
+		[/ai-chat-lite/g, 'エーアイチャットライト'], [/aichat restart/g, 'エーアイチャット リスタート'],
+		[/aichat say/g, 'エーアイチャット セイ'], [/aichat wait/g, 'エーアイチャット ウェイト'], [/aichat/g, 'エーアイチャット'],
+		[/project-a/g, 'プロジェクト エー'], [/project-b/g, 'プロジェクト ビー'], [/chat\.db/g, 'チャット ディービー'],
+		[/localhost:8787/g, 'ローカルホストの 8787 番'], [/m261224-01/g, 'この番号'], [/public/g, 'パブリック'], [/dev/g, 'デブ'],
+	];
+
+	/** 文章を外へ送らないよう、この PC の中で読み上げる声だけを使う */
+	function localVoice() {
+		return synth?.getVoices().find((v) => v.lang.startsWith('ja') && v.localService) ?? null;
+	}
+
+	function refreshVoice() {
+		const ok = Boolean(localVoice()) && !mute;
+		el.voice.disabled = !ok;
+		el.voice.textContent = ok ? '読み上げ' : '読み上げ不可';
+		el.voice.title = ok ? '字幕を読み上げる' : mute ? 'この画面では音を出せません。ブラウザで開くと使えます' : 'この PC の中で使える日本語の声がありません';
+		if (!ok) el.voice.setAttribute('aria-pressed', 'false');
+	}
+
+	function hush() {
+		speaking = false;
+		synth?.cancel();
+	}
+
+	function speak(text) {
+		if (el.voice.getAttribute('aria-pressed') !== 'true') return;
+		const voice = localVoice();
+		if (!voice) return;
+		synth.cancel();
+		const u = new SpeechSynthesisUtterance(READING.reduce((s, [re, to]) => s.replace(re, to), text));
+		u.voice = voice;
+		u.lang = 'ja-JP';
+		u.rate = Math.min(2, 1.15 * Number(el.speed.value));
+		speaking = true;
+		spokenAt = performance.now();
+		const end = (e) => {
+			if (speaking !== u) return;
+			speaking = false;
+			// 声の一覧はあっても、音を出せない画面がある。一瞬で終わったら、使えないと示す
+			if (e?.type === 'end' && performance.now() - spokenAt < 120) {
+				mute = true;
+				refreshVoice();
+			}
+		};
+		speaking = u;
+		u.onend = end;
+		u.onerror = end;
+		synth.speak(u);
+	}
+
+	/** 読み終わりの知らせが来ないことがある。20 秒で見切る */
+	const stillReading = () => Boolean(speaking) && performance.now() - spokenAt < 20000;
+
+	// --- 大きさと線 ---
+
+	function fit() {
+		const full = document.fullscreenElement === el.movie;
+		const room = el.movie.clientWidth - (full ? 40 : 0);
+		const tall = full ? window.innerHeight > window.innerWidth : room < 640;
+		const base = tall ? { w: 460, h: 900 } : { w: 1084, h: 620 };
+		const below = mode === 'lab' ? el.lab.offsetHeight + 34 : el.caption.offsetHeight + el.track.offsetHeight + 90;
+		// 舞台・字幕・操作が、1 画面に入る高さにする。上の帯の分は、再生のときに送る
+		const maxH = full ? window.innerHeight - below - 60 : Math.max(tall ? 560 : 420, window.innerHeight - below);
+		const scale = Math.min(room / base.w, maxH / base.h);
+		el.stage.classList.toggle('tall', tall);
+		el.stage.style.transform = `scale(${scale})`;
+		const inner = el.movie.firstElementChild;
+		// 縦長のときは、字幕と操作の幅まで狭めない
+		inner.style.setProperty('--w', tall ? '100%' : `${Math.floor(base.w * scale)}px`);
+		el.screen.style.setProperty('--h', `${Math.floor(base.h * scale)}px`);
+		el.stage.style.left = tall ? `${Math.max(0, (el.screen.clientWidth - base.w * scale) / 2)}px` : '0';
+		wire(tall);
+		drawn = -1;
+	}
+
+	function wire(tall) {
+		const at = (key, x, y) => {
+			const c = el.cards[key];
+			return [c.offsetLeft + c.offsetWidth * x, c.offsetTop + c.offsetHeight * y];
+		};
+		const link = (id, p, q) => {
+			const [x1, y1] = p;
+			const [x2, y2] = q;
+			const bend = tall ? [0, (y2 - y1) / 2] : [(x2 - x1) / 2, 0];
+			const path = $(id);
+			path.setAttribute('d', `M${x1} ${y1}C${x1 + bend[0]} ${y1 + bend[1]} ${x2 - bend[0]} ${y2 - bend[1]} ${x2} ${y2}`);
+			return { path, length: path.getTotalLength() };
+		};
+		paths = tall
+			? {
+				as: link('w-as', at('a', 0.5, 1), at('s', 0.2, 0)),
+				bs: link('w-bs', at('b', 0.5, 1), at('s', 0.8, 0)),
+				sh: link('w-hs', at('s', 0.5, 1), at('h', 0.5, 0)),
+				ah: link('w-ah', at('a', 0.5, 1), at('h', 0.3, 0)),
+				bh: link('w-bh', at('b', 0.5, 1), at('h', 0.7, 0)),
+			}
+			: {
+				as: link('w-as', at('a', 1, 0.42), at('s', 0, 0.2)),
+				bs: link('w-bs', at('b', 1, 0.58), at('s', 0, 0.74)),
+				sh: link('w-hs', at('s', 1, 0.42), at('h', 0, 0.42)),
+				ah: link('w-ah', at('a', 1, 0.5), at('h', 0, 0.36)),
+				bh: link('w-bh', at('b', 1, 0.5), at('h', 0, 0.62)),
+			};
+	}
+
+	// --- 描く: 状態が変わったときだけ ---
+
+	const MOOD = { notice: '通知が来ました', read: '内容を読んでいます', skip: '自分の発言なので読み飛ばします' };
+
+	function drawAi(key) {
+		const p = sim.people[key];
+		const card = el.cards[key];
+		const mood = card.querySelector('.mood');
+		mood.textContent = MOOD[p.mood] ?? p.task;
+		mood.classList.toggle('hot', p.mood in MOOD);
+		const cycle = card.querySelector('.cycle');
+		cycle.hidden = scene().cycle !== key;
+		[...cycle.children].forEach((li, n) => li.classList.toggle('on', p.step === n + 1));
+	}
+
+	function drawTerm(key) {
+		const p = sim.people[key];
+		const out = [];
+		for (const l of p.lines.slice(-14)) {
+			const age = sim.t - l.born;
+			const text = l.typed > 0 && age < l.typed ? l.text.slice(0, Math.floor((age / l.typed) * l.text.length)) + '▏' : l.text;
+			out.push(node('div', l.cls, text));
+		}
+		el.cards[key].querySelector('.term').replaceChildren(...out);
+	}
+
+	function drawRows() {
+		const tall = el.stage.classList.contains('tall');
+		const list = sim.messages.slice(tall ? -3 : -7);
+		const rows = list.map((m) => {
+			const row = node('div', m.kind === 'say' ? 'row' : 'row sys');
+			row.style.setProperty('--c', COLOR[m.from]);
+			const txt = node('span', 'txt');
+			if (m.room !== 'public') txt.append(node('span', 'tag', m.room));
+			if (m.toId) txt.append(node('b', '', `@${m.toId} `));
+			txt.append(m.body);
+			const ribbons = node('span', 'ribbons');
+			for (const key of ['a', 'b']) {
+				if (sim.cursors[key][m.room] !== m.seq) continue;
+				const r = node('span', 'ribbon', key);
+				r.style.setProperty('--c', COLOR[key]);
+				ribbons.append(r);
+			}
+			row.append(node('span', 'id', m.id), node('span', 'from', m.kind === 'say' ? m.fromId : m.kind), txt, ribbons);
+			// 書き込まれた直後だけ色を付ける
+			const age = sim.t - m.born;
+			if (age < 1.6) row.style.background = `rgba(232, 147, 44, ${0.34 * (1 - age / 1.6)})`;
+			return row;
+		});
+		$('rows').replaceChildren(...rows);
+
+		const marks = [];
+		for (const key of ['a', 'b']) {
+			if (!sim.messages.some((m) => sim.cursors[key][m.room] === m.seq)) continue;
+			const r = node('span', 'ribbon', key);
+			r.style.setProperty('--c', COLOR[key]);
+			marks.push(r);
+		}
+		$('foot').replaceChildren(...(marks.length ? [...marks, '…どこまで届けたかの、しおり'] : []));
+	}
+
+	function drawBrowser() {
+		const h = sim.people.h;
+		const open = h.mode === 'browser';
+		$('desk').hidden = open;
+		$('desk-text').textContent = h.mode === 'desk' ? 'それぞれの画面を、見て回っています' : '画面を閉じています';
+		for (const id of ['url', 'members', 'log', 'compose']) $(id).hidden = !open;
+		$('strip').hidden = !open || !h.banner;
+		$('strip').textContent = h.banner ?? '';
+		$('room').textContent = h.room;
+
+		$('members').replaceChildren(...['a', 'b', 'h'].filter((k) => sim.people[k].lastActive > -900).map((k) => {
+			const status = sim.statusOf(k);
+			const s = node('span');
+			s.append(node('span', `mark ${status}`), sim.people[k].id, node('i', '', STATUS_LABEL[status]));
+			return s;
+		}));
+
+		$('log').replaceChildren(...h.log.slice(-9).map((m) => {
+			const wrap = node('div', m.kind !== 'say' ? 'msg sys' : m.from === 'h' ? 'msg mine' : 'msg');
+			wrap.style.setProperty('--c', COLOR[m.from]);
+			const meta = node('div', 'meta');
+			if (m.kind === 'say') {
+				meta.append(node('b', '', m.fromId));
+				if (m.toId) meta.append(' ', node('em', '', `@${m.toId}`));
+				meta.append(' ');
+			}
+			meta.append(m.id);
+			wrap.append(meta, node('div', 'text', m.body));
+			const age = sim.t - m.born;
+			if (age < 0.35 && !still.matches) {
+				wrap.style.opacity = String(age / 0.35);
+				wrap.style.transform = `translateY(${10 * (1 - age / 0.35)}px)`;
+			}
+			return wrap;
+		}));
+	}
+
+	function drawCompose() {
+		const { draft } = sim.people.h;
+		const box = $('compose').firstElementChild;
+		if (!draft) {
+			box.replaceChildren(node('span', 'ghost', '本文を入力'));
+			return;
+		}
+		const p = Math.min(1, (sim.t - draft.born) / draft.typed);
+		box.textContent = (draft.to ? `@${sim.people[draft.to].id} ` : '') + draft.text.slice(0, Math.ceil(p * draft.text.length));
+	}
+
+	// --- 描く: 毎回 ---
+
+	function drawClock() {
+		const { rate } = sim.clock;
+		el.clock.hidden = rate === 1;
+		el.clock.textContent = `早送り ${rate} 倍`;
+	}
+
+	function drawLive() {
+		const world = sim.world();
+		for (const key of ['a', 'b']) {
+			const p = sim.people[key];
+			const bg = el.cards[key].querySelector('.bg');
+			const phase = p.wait?.phase;
+			bg.className = `bg ${phase ?? ''}`;
+			bg.textContent =
+				phase === 'type' ? '待受けを張っています'
+				: phase === 'held' ? `裏で待受け中 ${spell(world - p.wait.since)}${p.polls ? ` (待ち直し ${p.polls} 回)` : ''}`
+				: phase === 'return' ? '新着が返ってきます'
+				: phase === 'retry' ? `繋ぎ直し中 (${p.wait.tries} 回目)`
+				: '待受けなし';
+		}
+		const { server } = sim;
+		$('srv-text').textContent = server.up ? '動いています' : `止まっています (${spell(world - server.downAt)})`;
+
+		const items = [];
+		for (const key of ['a', 'b']) {
+			const p = sim.people[key];
+			if (p.wait?.phase !== 'held') continue;
+			items.push([key, 'long-poll', p.wait.rooms.join(', '), spell((world - p.wait.heldAt) % 240)]);
+		}
+		if (sim.people.h.sse) items.push(['h', 'SSE', sim.people.h.room, '繋いだまま']);
+		$('waiters').replaceChildren(...(items.length ? items.map(([key, how, rooms, elapsed]) => {
+			const li = node('li');
+			li.style.setProperty('--c', COLOR[key]);
+			li.append(node('b', '', sim.people[key].id), node('span', 'how', `${how} ${rooms}`), node('span', 'el', elapsed));
+			return li;
+		}) : [node('li', 'none', 'いません')]));
+
+		for (const key of ['a', 'b', 'h']) {
+			el.cards[key].querySelector('header .mark').className = `mark ${sim.statusOf(key)}`;
+		}
+		drawClock();
+	}
+
+	function drawWires() {
+		const on = sim.server.visible;
+		const phase = (key) => {
+			if (!on) return 'off';
+			if (key === 'h') return sim.people.h.sse ? 'held' : sim.people.h.banner && !sim.server.up ? 'retry' : '';
+			const w = sim.people[key].wait?.phase;
+			// 返事が戻ってくるあいだは、まだ線が繋がっている
+			return w === 'held' || w === 'return' ? 'held' : w === 'retry' ? w : '';
+		};
+		for (const [key, name] of [['a', 'as'], ['b', 'bs'], ['h', 'sh']]) {
+			const { path } = paths[name];
+			path.setAttribute('class', phase(key));
+			// 流れる向きは、サーバから相手へ。止めれば止まる
+			path.style.strokeDashoffset = still.matches ? '0' : String((key === 'h' ? -1 : 1) * sim.t * 22);
+		}
+	}
+
+	function drawParcels() {
+		const used = {};
+		const out = [];
+		for (const p of sim.packets) {
+			const pair = [p.from, p.to].sort().join('');
+			const name = { as: 'as', bs: 'bs', hs: 'sh', ah: 'ah', bh: 'bh' }[pair];
+			const { path, length } = paths[name];
+			// 線は name の 1 字目から 2 字目へ引いてある
+			const forward = name[0] === p.from;
+			const x = Math.min(1, (sim.t - p.t0) / p.dur);
+			const e = x < 0.5 ? 2 * x * x : 1 - (2 - 2 * x) ** 2 / 2;
+			const pos = path.getPointAtLength(length * (forward ? e : 1 - e));
+			const mid = path.getPointAtLength(length / 2);
+			const color = COLOR[p.owner];
+
+			const parcel = node('div', `parcel ${p.cls}`);
+			parcel.style.setProperty('--c', color);
+			parcel.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
+
+			const n = (used[name] = (used[name] ?? 0) + 1);
+			const label = node('div', 'tag-label', p.label);
+			label.style.setProperty('--c', color);
+			const dy = n % 2 ? -46 - 24 * ((n - 1) / 2) : 24 + 24 * (n / 2 - 1);
+			label.style.transform = `translate(${mid.x}px, ${mid.y + dy}px) translateX(-50%)`;
+			out.push(parcel, label);
+		}
+		el.parcels.replaceChildren(...out);
+	}
+
+	function drawCaption() {
+		const { caps } = scene();
+		let n = 0;
+		while (n + 1 < caps.length && caps[n + 1][0] <= sim.t) n++;
+		if (n === cap) return;
+		cap = n;
+		el.caption.querySelector('.chip').textContent = `${index + 1} ${scene().title}`;
+		el.caption.querySelector('p').textContent = caps[n][1];
+		if (mode === 'play') speak(caps[n][1]);
+	}
+
+	function drawTrack() {
+		const g = starts[index] + local();
+		[...el.track.children].forEach((seg, n) => {
+			const p = Math.min(1, Math.max(0, (g - starts[n]) / SCENES[n].dur));
+			seg.firstElementChild.style.transform = `scaleX(${p})`;
+		});
+		const text = `${mmss(g)} / ${mmss(total)}`;
+		if (el.time.textContent === text) return;
+		el.time.textContent = text;
+		el.track.setAttribute('aria-valuenow', String(Math.floor(g)));
+		el.track.setAttribute('aria-valuetext', `${text}、${index + 1} ${scene().title}`);
+	}
+
+	/** 打っている途中・出てきたばかりのものがあるあいだは、毎回描き直す */
+	const lively = (list, sec) => list.some((x) => sim.t - x.born < Math.max(sec, x.typed ?? 0) + 0.1);
+
+	function draw() {
+		const changed = drawn !== sim.version;
+		drawn = sim.version;
+		if (changed) {
+			el.stage.dataset.spot = sim.spot ?? '';
+			for (const key of ['a', 'b', 's', 'h']) {
+				el.cards[key].classList.toggle('dim', Boolean(sim.focus) && !sim.focus.includes(key));
+			}
+			el.cards.s.hidden = !sim.server.visible;
+			el.cards.s.classList.toggle('down', !sim.server.up);
+			drawAi('a');
+			drawAi('b');
+		}
+		for (const key of ['a', 'b']) {
+			if (changed || lively(sim.people[key].lines, 0)) drawTerm(key);
+		}
+		if (changed || lively(sim.messages, 1.6)) drawRows();
+		// 在席は時間がたつだけで変わるので、早送り中は毎回見る
+		if (changed || sim.clock.rate !== 1 || lively(sim.people.h.log, 0.35)) drawBrowser();
+		if (changed || sim.people.h.draft) drawCompose();
+		drawLive();
+		drawWires();
+		drawParcels();
+		drawTrack();
+		if (mode !== 'lab') drawCaption();
+		else if (changed) drawLab();
+	}
+
+	let before = performance.now();
+	function frame(now) {
+		const dt = Math.min(0.1, (now - before) / 1000) * Number(el.speed.value);
+		before = now;
+		if (mode === 'play') {
+			const until = scene().caps[cap + 1]?.[0] ?? scene().dur;
+			let target = sim.t + dt;
+			// 読み上げが字幕の区切りに追いつかないときは、読み終わるまで待つ
+			if (target >= until && stillReading()) target = Math.max(sim.t, until - 0.001);
+			sim.advanceTo(Math.min(target, scene().dur));
+			if (sim.t >= scene().dur) finish();
+		} else if (mode === 'lab') {
+			sim.advanceTo(sim.t + dt);
+		}
+		draw();
+		requestAnimationFrame(frame);
+	}
+
+	// --- 操作 ---
+
+	const toggle = () => (mode === 'play' ? setMode('pause') : play());
+	el.poster.addEventListener('click', play);
+	el.play.addEventListener('click', toggle);
+	el.next.addEventListener('click', goOn);
+	el.stops.addEventListener('click', () => {
+		el.stops.setAttribute('aria-pressed', String(el.stops.getAttribute('aria-pressed') !== 'true'));
+	});
+	el.voice.addEventListener('click', () => {
+		const on = el.voice.getAttribute('aria-pressed') !== 'true';
+		el.voice.setAttribute('aria-pressed', String(on));
+		hush();
+		if (on) cap = -1;
+	});
+	el.full.addEventListener('click', () => {
+		if (document.fullscreenElement) document.exitFullscreen();
+		else el.movie.requestFullscreen?.().catch(() => {});
+	});
+	if (!document.fullscreenEnabled) el.full.hidden = true;
+
+	for (const [i, s] of SCENES.entries()) {
+		const ch = `ch${String(i + 1).padStart(2, '0')}`;
+		const seg = node('i', s.lab ? `${ch} lab-end` : ch);
+		seg.style.flex = String(s.dur);
+		seg.append(node('b'));
+		el.track.append(seg);
+
+		const li = node('li', ch);
+		const jump = node('button', '', `${i + 1} ${s.title}`);
+		jump.type = 'button';
+		jump.addEventListener('click', () => {
+			seek(starts[i], 'play');
+			reveal();
+		});
+		li.append(jump);
+		el.chapters.append(li);
+
+		const text = node('div', ch);
+		const h3 = node('h3');
+		const from = node('button', '', `${i + 1} ${s.title}`);
+		from.type = 'button';
+		from.addEventListener('click', () => {
+			seek(starts[i], 'play');
+			el.movie.scrollIntoView({ block: 'start', behavior: still.matches ? 'auto' : 'smooth' });
+		});
+		h3.append(from);
+		text.append(h3, node('p', '', s.caps.map(([, t]) => t).join('')));
+		$('script').append(text);
+	}
+	el.track.setAttribute('aria-valuemax', String(Math.floor(total)));
+
+	/** 帯の上の位置を、動画の時刻にする。場面のあいだの隙間は、次の場面の頭とみなす */
+	function timeAt(x) {
+		const segs = [...el.track.children];
+		for (const [n, seg] of segs.entries()) {
+			const r = seg.getBoundingClientRect();
+			if (x <= r.right) return starts[n] + Math.max(0, (x - r.left) / r.width) * SCENES[n].dur;
+		}
+		return total;
+	}
+
+	let resume = null;
+	el.track.addEventListener('pointerdown', (e) => {
+		el.track.setPointerCapture(e.pointerId);
+		resume = mode === 'play' ? 'play' : 'pause';
+		seek(timeAt(e.clientX), 'pause');
+	});
+	el.track.addEventListener('pointermove', (e) => {
+		if (resume) seek(timeAt(e.clientX), 'pause');
+	});
+	for (const type of ['pointerup', 'pointercancel']) {
+		el.track.addEventListener(type, () => {
+			if (resume) setMode(resume);
+			resume = null;
+		});
+	}
+
+	document.addEventListener('keydown', (e) => {
+		if (e.ctrlKey || e.altKey || e.metaKey || el.part.open) return;
+		const tag = e.target.tagName;
+		if (tag === 'INPUT' || tag === 'SELECT') return;
+		const g = starts[index] + local();
+		if ((e.key === ' ' && tag !== 'BUTTON') || e.key === 'k') toggle();
+		else if (e.key === 'ArrowLeft') seek(g - 5);
+		else if (e.key === 'ArrowRight') seek(g + 5);
+		else return;
+		e.preventDefault();
+	});
+
+	// 部品の説明。読んでいるあいだは動画を止め、閉じたら続ける
+	let wasPlaying = false;
+	el.stage.addEventListener('click', (e) => {
+		const key = e.target.closest('.why')?.dataset.part;
+		if (!key) return;
+		const part = PARTS[key];
+		el.part.querySelector('h2').textContent = part.title;
+		el.part.querySelector('div').replaceChildren(...part.body.map((t) => node('p', '', t)));
+		el.part.querySelector('.path').textContent = `ソース: ${part.path}`;
+		wasPlaying = mode === 'play';
+		if (wasPlaying) setMode('pause');
+		el.part.showModal();
+	});
+	el.part.addEventListener('close', () => {
+		if (wasPlaying) setMode('play');
+	});
+
+	refreshVoice();
+	synth?.addEventListener?.('voiceschanged', refreshVoice);
+	window.addEventListener('pagehide', hush);
+
+	const asked = /^#ch0([1-9])$/.exec(location.hash);
+	load(asked ? Number(asked[1]) - 1 : 0);
+	if (asked) el.poster.hidden = true;
+	else sim = build(SCENES.length - 1); // 表紙の後ろには、会話が入った舞台を見せる
+	setMode('pause');
+	new ResizeObserver(() => requestAnimationFrame(fit)).observe(el.movie);
+	window.addEventListener('resize', fit);
+	document.addEventListener('fullscreenchange', fit);
+	fit();
+	requestAnimationFrame(frame);
+
+	// 確かめるための口
+	window.movie = { seek, play, openLab, total, starts, get sim() { return sim; }, get mode() { return mode; }, get index() { return index; } };
+})();
+</script>
+</body>
+</html>
