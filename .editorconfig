@@ -10,7 +10,7 @@ indent_style = tab
 charset = utf-8-bom
 end_of_line = crlf
 
-[*.{cmd,bat}]
+[*.{cmd,bat,vbs}]
 end_of_line = crlf
 
 [*.html]
