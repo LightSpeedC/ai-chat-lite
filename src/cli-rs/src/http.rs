@@ -76,7 +76,8 @@ pub fn build_request(req: &Request) -> String {
 fn split_head(raw: &[u8]) -> Result<(u16, HashMap<String, String>, &[u8]), String> {
 	// ヘッダと本文の境目は空行
 	let split = find_subslice(raw, b"\r\n\r\n").ok_or_else(|| "ヘッダが閉じていません".to_string())?;
-	let head = std::str::from_utf8(&raw[..split]).map_err(|_| "ヘッダが文字として読めません".to_string())?;
+	// 読むのは番号と長さだけ。ほかのヘッダに読めない文字があっても、捨てずに読む
+	let head = String::from_utf8_lossy(&raw[..split]);
 	let body_bytes = &raw[split + 4..];
 
 	let mut lines = head.split("\r\n");
@@ -522,6 +523,26 @@ mod tests {
 		let raw = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}", body.len(), body);
 		let res = parse_response(raw.as_bytes()).unwrap();
 		assert_eq!(res.body, body);
+	}
+
+	#[test]
+	fn ヘッダに読めない文字があっても答えを読む() {
+		// 決まりの上では、ヘッダに UTF-8 でないバイトも入る。読むのは番号と長さだけ
+		let odd = b"HTTP/1.1 502 \x92\x86\r\nVia: caf\xe9\r\nContent-Length: 2\r\n\r\n{}more";
+		assert_eq!(parse_response(odd).unwrap(), Response { status: 502, body: "{}".to_string() });
+		assert!(is_complete(odd));
+
+		// 直接繋ぐときも同じ所で読む。このサーバーが返す普通の応答は、今までどおり
+		let body = r#"{"msg_body":"こんにちは"}"#;
+		let usual = format!(
+			"HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nDate: Sun, 27 Dec 2026 00:00:00 GMT\r\nConnection: close\r\n\r\n{}",
+			body.len(),
+			body
+		);
+		let (status, headers, rest) = split_head(usual.as_bytes()).unwrap();
+		assert_eq!((status, headers.len(), rest), (200, 4, body.as_bytes()));
+		assert_eq!(headers["content-type"], "application/json; charset=utf-8");
+		assert_eq!(parse_response(usual.as_bytes()).unwrap(), Response { status: 200, body: body.to_string() });
 	}
 
 	#[test]

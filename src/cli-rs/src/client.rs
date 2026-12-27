@@ -138,6 +138,15 @@ fn where_to_check(path: &str) -> &'static str {
 	}
 }
 
+/// 失敗の理由として出す種類。読みの時間切れは、Linux では WouldBlock で返る。
+/// そのまま出すと「operation would block」となり、時間切れだと分からない
+fn reason_of(kind: std::io::ErrorKind) -> std::io::ErrorKind {
+	match kind {
+		std::io::ErrorKind::WouldBlock => std::io::ErrorKind::TimedOut,
+		other => other,
+	}
+}
+
 /// 1 往復の答え
 enum Reply {
 	/// サーバーの答え。本文が JSON でなければ空のオブジェクト
@@ -220,8 +229,9 @@ impl Client {
 
 			let (status, parsed) = match (self.call_once(method, path, body, timeout), check) {
 				(Ok(Reply::Server(status, parsed)), _) => (status, parsed),
-				// 502 は、送った後に相手が切れたときにも返る。503 は、渡す前に断ったとき
-				(Ok(Reply::Proxy(status @ (502 | 504))), Some(check)) => return Err(CallError::Unsure { status: Some(status), check }),
+				// どれも、要求を渡した後に相手が切れたときにも返る (503 は Envoy)。渡す前に
+				// 断ったのかは番号では分からないので、送り直さない
+				(Ok(Reply::Proxy(status @ (502 | 503 | 504))), Some(check)) => return Err(CallError::Unsure { status: Some(status), check }),
 				(Ok(Reply::Proxy(status @ (502 | 503 | 504))), _) => {
 					last_reason = format!("プロキシが相手に繋げません ({})", status);
 					if !announced && self.retry_times > 0 {
@@ -237,7 +247,7 @@ impl Client {
 				(Err(err), Some(check)) if err.sent && proxied => return Err(CallError::Unsure { status: None, check }),
 				(Err(err), _) => {
 					let note = self.route.note();
-					last_reason = format!("繋がりません ({}{})", err.error.kind(), note.map(|n| format!("、{}", n)).unwrap_or_default());
+					last_reason = format!("繋がりません ({}{})", reason_of(err.error.kind()), note.map(|n| format!("、{}", n)).unwrap_or_default());
 					if !announced && self.retry_times > 0 {
 						eprintln!(
 							"サーバーに繋がりません: {}{}",
@@ -410,6 +420,16 @@ mod tests {
 		// サーバーの断りと読むと、プロキシの名前の入った文を画面に出してしまう
 		for status in [407, 502, 504] {
 			assert!(!is_server(status, r#"{"error":"理由"}"#), "{}", status);
+		}
+	}
+
+	#[test]
+	fn 時間切れの理由はOSが違っても同じ() {
+		use std::io::ErrorKind;
+		// 読みの時間切れは、Windows では TimedOut、Linux では WouldBlock で返る
+		assert_eq!(reason_of(ErrorKind::WouldBlock).to_string(), ErrorKind::TimedOut.to_string());
+		for kind in [ErrorKind::TimedOut, ErrorKind::ConnectionRefused, ErrorKind::UnexpectedEof] {
+			assert_eq!(reason_of(kind), kind);
 		}
 	}
 

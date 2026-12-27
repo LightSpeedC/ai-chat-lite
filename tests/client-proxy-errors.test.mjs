@@ -71,6 +71,8 @@ for (const cli of CLIS) {
 		}
 
 		for (const [what, answer] of [
+			// 503 も、要求を渡した後に相手が切れたときに返すプロキシがある (Envoy)
+			['503 が返ったら', () => html('503 Service Unavailable')],
 			['504 が返ったら', () => html('504 Gateway Timeout')],
 			['応答の途中で切れたら', () => BROKEN],
 			['答えずに切れたら', () => null],

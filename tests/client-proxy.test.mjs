@@ -261,24 +261,25 @@ for (const cli of CLIS) {
 		 * CLI は 503 の文が決まったものと同じかを見るので、サーバーの文だけが変わると、
 		 * 入れ替えの間の待受けに「プロキシが相手に繋げません」と出るようになる。
 		 */
-		test('本物のサーバーのメンテナンスの 503 は、メンテナンス中と読んで待つ', async () => {
+		test('本物のサーバーのメンテナンスの 503 は、メンテナンス中と読み、発言でも待って送り直す', async () => {
 			const down = await realMaintenanceReply('入れ替え中');
 			assert.match(down, /^HTTP\/1\.1 503 /);
 			await withRelay((path, n) => (n === 2 ? down : asServer(path)), async (relay) => {
-				const { code, stderr } = await runCli(cli, WHO, { http_proxy: relay.url });
+				// サーバーが断ったので、届いていない。プロキシの 503 と取り違えると、発言が止まる
+				const { code, stdout, stderr } = await runCli(cli, SAY, { http_proxy: relay.url });
 				assert.equal(code, 0, stderr);
+				assert.match(stdout, /送信しました \(m261227-01\)/);
 				assert.match(stderr, /^メンテナンス中です: 入れ替え中$/m);
-				assert.doesNotMatch(stderr, /プロキシ/);
+				assert.doesNotMatch(stderr, /プロキシ|届いたか/);
 				assert.equal(relay.raws.length, 3);
 			});
 		});
 
-		test('503 の後に繋がれば、発言は 1 回だけ届く', () =>
-			// 503 は、プロキシが相手へ渡す前に断ったとき。届いていないので送り直す
+		test('503 の後に繋がれば、読むコマンドは繋ぎ直して答えを出す', () =>
 			withRelay((path, n) => (n === 2 ? html('503 Service Unavailable') : asServer(path)), async (relay) => {
-				const { code, stdout, stderr } = await runCli(cli, SAY, { http_proxy: relay.url });
+				const { code, stdout, stderr } = await runCli(cli, WHO, { http_proxy: relay.url });
 				assert.equal(code, 0, stderr);
-				assert.match(stdout, /送信しました \(m261227-01\)/);
+				assert.match(stdout, /まだ誰も参加していません/);
 				assert.match(stderr, /プロキシが相手に繋げません \(503\)/);
 				assert.match(stderr, /繋ぎ直します/);
 				assert.equal(relay.raws.length, 3);

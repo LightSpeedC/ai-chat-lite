@@ -573,9 +573,10 @@ export async function call(path, init) {
 		}
 
 		if (res.fromProxy) {
-			// 502 は、送った後に相手が切れたときにも返る。503 は、渡す前に断ったとき
-			if ([502, 504].includes(res.status) && check) stopUnsure(res.status, check);
 			if (![502, 503, 504].includes(res.status)) stopByProxy(res.status, check);
+			// どれも、要求を渡した後に相手が切れたときにも返る (503 は Envoy)。渡す前に
+			// 断ったのかは番号では分からないので、送り直さない
+			if (check) stopUnsure(res.status, check);
 			lastReason = `プロキシが相手に繋げません (${res.status})`;
 			if (!announced && retryTimes > 0) {
 				console.error(`${lastReason}: ${base}`);

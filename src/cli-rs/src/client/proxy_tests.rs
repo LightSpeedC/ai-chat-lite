@@ -22,6 +22,8 @@ pub enum Answer {
 	Cut,
 	/// 答えも切りもしない。黙って切れた接続と同じに見える
 	Silent,
+	/// 0.6 秒おきに、少しずつ答える
+	Slow(Vec<String>),
 }
 
 pub fn reply(status: &str, body: &str) -> Answer {
@@ -71,6 +73,12 @@ pub fn relay(answers: Vec<Answer>) -> (u16, Arc<Mutex<Vec<String>>>) {
 					kept.push(sock);
 				}
 				Some(Answer::Silent) => kept.push(sock),
+				Some(Answer::Slow(parts)) => {
+					for part in parts {
+						std::thread::sleep(Duration::from_millis(600));
+						let _ = sock.write_all(part.as_bytes());
+					}
+				}
 				_ => {}
 			}
 		}
@@ -136,9 +144,10 @@ fn 中継の後ろのサーバーが戻れば続ける() {
 #[test]
 fn 発言は届いたか分からなければ送り直さない() {
 	// 届いた後に切れたのかもしれない。送り直すと同じ発言が 2 件になる。
-	// 502 も、送った後に相手が切れたときに返る
+	// 502 も、送った後に相手が切れたときに返る。503 をそのとき返すプロキシもある (Envoy)
 	for (answer, want) in [
 		(reply("502 Bad Gateway", ""), Some(502)),
+		(reply("503 Service Unavailable", ""), Some(503)),
 		(reply("504 Gateway Timeout", ""), Some(504)),
 		(broken(), None),
 		(Answer::Cut, None),
@@ -155,11 +164,6 @@ fn 発言は届いたか分からなければ送り直さない() {
 
 #[test]
 fn 届いていないと分かる失敗なら発言も送り直す() {
-	// 503 は、プロキシが相手へ渡す前に断ったとき
-	let (port, seen) = relay(vec![reply("503 Service Unavailable", ""), reply("200 OK", OK)]);
-	assert!(via(port).call("POST", "/api/say", Some("{}"), LIMIT).is_ok());
-	assert_eq!(seen.lock().unwrap().len(), 2);
-
 	// プロキシに繋がる前の失敗。粘ってから、繋がらないと言う
 	let mut client = via(1);
 	client.retry_times = 1;
@@ -170,14 +174,15 @@ fn 届いていないと分かる失敗なら発言も送り直す() {
 fn 確定は何度送っても同じなので送り直す() {
 	let (port, seen) = relay(vec![
 		reply("502 Bad Gateway", ""),
+		reply("503 Service Unavailable", ""),
 		reply("504 Gateway Timeout", ""),
 		broken(),
 		reply("200 OK", OK),
 	]);
 	let mut client = via(port);
-	client.retry_times = 3;
+	client.retry_times = 4;
 	assert!(client.call("POST", "/api/ack", Some("{}"), LIMIT).is_ok());
-	assert_eq!(seen.lock().unwrap().len(), 4);
+	assert_eq!(seen.lock().unwrap().len(), 5);
 }
 
 #[test]
@@ -266,6 +271,19 @@ fn 黙って切れた接続は上限で見切って繋ぎ直す() {
 	assert!(via(port).call("GET", "/api/who", None, None).is_ok());
 	assert!(begun.elapsed() >= Duration::from_millis(900), "待たずに見切った");
 	assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn 少しずつでも届いていれば切らない() {
+	// 上限 (1 秒)は、1 回の読みごと。全体では越えても、流れていれば待つ
+	let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", OK.len());
+	let (a, b) = OK.split_at(4);
+	let (port, seen) = relay(vec![Answer::Slow(vec![head, a.to_string(), b.to_string()])]);
+	let begun = Instant::now();
+	let got = via(port).call("GET", "/api/who", None, None).expect("途中で切った");
+	assert_eq!(got.get("ok").and_then(|v| v.as_bool()), Some(true));
+	assert!(begun.elapsed() > Duration::from_millis(1500), "上限を越えるまで待つ場面になっていない");
+	assert_eq!(seen.lock().unwrap().len(), 1, "切って、やり直した");
 }
 
 #[test]

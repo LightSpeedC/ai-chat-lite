@@ -51,6 +51,15 @@ function giveUpGroup(cli) {
 			assert.match(stderr, /諦めました: 繋がりません \(.+、プロキシ経由\)/);
 		});
 
+		test('プロキシに繋がる前の失敗なら、発言でも粘り、届いたかの話は出さない', async () => {
+			// 何も送っていないので、送り直しても 2 件にならない。ここで止まると、発言が失われる
+			const env = { http_proxy: `http://${USERINFO}@proxy-himitsu.invalid:3128` };
+			const { code, stderr } = await runCli(cli, SAY, env, { limitMs: SLOW_LIMIT_MS });
+			assert.equal(code, EXIT_UNREACHABLE, stderr);
+			assert.match(stderr, /諦めました: 繋がりません \(.+、プロキシ経由\)/);
+			assert.doesNotMatch(stderr, /届いたか/);
+		});
+
 		test('no_proxy に当たる相手は直接繋ぎ、そのことを案内に添える', async () => {
 			const { stderr, count } = await giveUp(asServer, { no_proxy: 'other.test,.example' });
 			assert.equal(count, 0, 'プロキシを通っている');
