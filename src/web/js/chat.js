@@ -9,7 +9,8 @@
  */
 
 import { renderBody, escapeText } from './markdown.js';
-import { isStaleSystem } from './stale.js';
+import { isStaleSystem, historyPath } from './stale.js';
+import { activityOf, ACTIVITY_LABEL } from './activity.js';
 
 const HISTORY_LIMIT = 50;
 
@@ -54,12 +55,12 @@ let source = null;     // EventSource
 let serverVersion = null; // 最後に受け取ったサーバーの版
 
 /*
- * 誰がいまどの状態かを覚えておく。発言の脇に印を出すために使う。
+ * 誰がいまどの状態か (activity)を覚えておく。発言の脇に印を出すために使う。
  *
  * 発言そのものは過去の記録だが、印は「いまの状態」を映す。発言した時点の
  * 状態は DB に持っていないため作れない。参加者一覧と食い違わない方を採る。
  */
-const statusOf = new Map();
+const activities = new Map();
 
 /*
  * いま戻せる片付け。archived_seq をキーにする。
@@ -158,8 +159,10 @@ function messageElement(m) {
 	const to = m.to_connector_id ? ` <span class="to">@${escapeText(m.to_connector_id)}</span>` : '';
 
 	// 参加者一覧と同じ印を出す。data-connector は presence が届いたとき塗り直すための目印
-	const status = statusOf.get(m.from_connector_id) ?? 'offline';
-	const mark = `<span class="mark ${status}" data-connector="${escapeText(m.from_connector_id)}"></span>`;
+	const activity = activities.get(m.from_connector_id) ?? 'offline';
+	const mark =
+		`<span class="mark ${activity}" title="${ACTIVITY_LABEL[activity]}"` +
+		` data-connector="${escapeText(m.from_connector_id)}"></span>`;
 
 	/*
 	 * 返信元を 1 行だけ引用する。
@@ -221,12 +224,16 @@ function renderConnectors(connectors) {
 	el.connectorIds.textContent = '';
 
 	for (const u of connectors) {
+		const activity = activityOf(u);
+		const label = ACTIVITY_LABEL[activity];
 		const li = document.createElement('li');
-		li.className = u.status;
-		li.title = `${u.status_label} ・ 最終 ${u.last_active_at}`;
+		li.className = activity;
+		li.title = `${u.connector_id} ・ ${label} ・ 最終 ${u.last_active_at}`;
+		// 語は名前の下に置く。同じ行に並べると、長い ID がさらに切れる
 		li.innerHTML =
-			`<span class="mark ${u.status}"></span>` +
-			`<span class="name">${escapeText(u.connector_id)}</span>` +
+			`<span class="mark ${activity}"></span>` +
+			`<span class="who"><span class="name">${escapeText(u.connector_id)}</span>` +
+			`<span class="state">${label}</span></span>` +
 			`<span class="role">${escapeText(u.connector_role)}</span>`;
 		el.connectorList.appendChild(li);
 
@@ -234,7 +241,7 @@ function renderConnectors(connectors) {
 		option.value = u.connector_id;
 		el.connectorIds.appendChild(option);
 
-		statusOf.set(u.connector_id, u.status);
+		activities.set(u.connector_id, activity);
 	}
 
 	el.connectorCount.textContent = String(connectors.filter((u) => u.online).length);
@@ -249,8 +256,9 @@ function renderConnectors(connectors) {
  */
 function refreshMessageMarks() {
 	for (const mark of el.log.querySelectorAll('.msg .mark[data-connector]')) {
-		const status = statusOf.get(mark.dataset.connector) ?? 'offline';
-		mark.className = `mark ${status}`;
+		const activity = activities.get(mark.dataset.connector) ?? 'offline';
+		mark.className = `mark ${activity}`;
+		mark.title = ACTIVITY_LABEL[activity];
 	}
 }
 
@@ -524,10 +532,14 @@ async function start() {
 	});
 	renderConnectors(joined.connectors);
 
-	const history = await api(`/api/history?room_id=${encodeURIComponent(room)}&limit=${HISTORY_LIMIT}`);
+	const history = await api(historyPath(room, { limit: HISTORY_LIMIT }));
 	if (history.messages.length > 0) {
 		oldestSeq = history.messages[0].msg_seq;
-		cursor = history.messages[history.messages.length - 1].msg_seq;
+		/*
+		 * 出入りの行は履歴に入らない。最後の発言の番号だけを見ると、そのあとの出入りの分を
+		 * SSE がまとめて流し直す。join が返した位置までは、もう取り終えている。
+		 */
+		cursor = Math.max(joined.msg_seq, history.messages[history.messages.length - 1].msg_seq);
 		for (const m of history.messages) {
 			if (!isStaleSystem(m)) el.items.appendChild(messageElement(m));
 		}
@@ -584,9 +596,7 @@ el.loadMore.addEventListener('click', async () => {
 	if (oldestSeq === null) return;
 	el.loadMore.disabled = true;
 	try {
-		const past = await api(
-			`/api/history?room_id=${encodeURIComponent(room)}&before=${oldestSeq}&limit=${HISTORY_LIMIT}`
-		);
+		const past = await api(historyPath(room, { limit: HISTORY_LIMIT, before: oldestSeq }));
 		prependMessages(past.messages);
 	} finally {
 		el.loadMore.disabled = false;

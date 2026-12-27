@@ -17,9 +17,16 @@
 	--pane: #eff7f0;
 	--link: #1a4fa0;
 
-	/* 在席の状態。presence.mjs の STATUS と対応する */
-	--online1: #1d7a3c;
-	--online2: #45b56c;
+	/* 在席の印。presence.mjs の ACTIVITY と対応する */
+	--waiting1: #1a4fa0;
+	--waiting2: #5b8fe0;
+	--working1: #1d7a3c;
+	--working2: #45b56c;
+
+	/*
+	 * 橙と灰。灰はオフラインの印のほか、無効な送信ボタンでも使う。
+	 * 橙は在席では使わなくなったが、自分宛ての強調と切断の帯で使っている
+	 */
 	--grace1: #b8620a;
 	--grace2: #f0a548;
 	--offline1: #5a6472;
@@ -209,11 +216,28 @@ body {
 	color: var(--ink, #1c2330);
 }
 
-.connectors .name {
-	font-weight: 700;
+/* 名前と、その下の状態の語。min-width: 0 が無いと、長い ID が縮まずに役割を押し出す */
+.connectors .who {
+	min-width: 0;
+	line-height: 1.35;
+}
+
+.connectors .name,
+.connectors .state {
+	display: block;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.connectors .name {
+	font-weight: 700;
+}
+
+.connectors .state {
+	color: var(--ink-soft, #4a5568);
+	background: transparent;
+	font-size: 0.76em;
 }
 
 .connectors .role {
@@ -224,7 +248,7 @@ body {
 	white-space: nowrap;
 }
 
-/* 状態を表す丸。色は状態名から決める */
+/* 状態を表す丸。色は activity から決める (js/activity.js) */
 .mark {
 	width: 11px;
 	height: 11px;
@@ -233,12 +257,18 @@ body {
 	display: inline-block;
 }
 
-.mark.online {
-	background: linear-gradient(100deg, var(--online1, #1d7a3c), var(--online2, #45b56c));
+.mark.waiting {
+	background: linear-gradient(100deg, var(--waiting1, #1a4fa0), var(--waiting2, #5b8fe0));
 }
 
-.mark.grace {
-	background: linear-gradient(100deg, var(--grace1, #b8620a), var(--grace2, #f0a548));
+.mark.working {
+	background: linear-gradient(100deg, var(--working1, #1d7a3c), var(--working2, #45b56c));
+}
+
+/* 切れてすぐ。待受け中と同じ青の、輪だけにする */
+.mark.lost {
+	background: #fff;
+	border: 2.5px solid var(--waiting2, #5b8fe0);
 }
 
 .mark.offline {
@@ -251,7 +281,11 @@ body {
 	font-weight: 400;
 }
 
+/* 4 つを 1 行に並べると語の途中で折れるため、2 列にする */
 .legend {
+	display: grid;
+	grid-template-columns: repeat(2, max-content);
+	column-gap: 18px;
 	margin: 14px 0 0;
 	color: var(--ink-soft, #4a5568);
 	background: transparent;
@@ -326,6 +360,11 @@ body {
 .msg .meta .mark {
 	width: 8px;
 	height: 8px;
+}
+
+/* 8px では、輪の線が太いと中が埋まって待受け中と見分けられない */
+.msg .meta .mark.lost {
+	border-width: 1.5px;
 }
 
 .msg .body {

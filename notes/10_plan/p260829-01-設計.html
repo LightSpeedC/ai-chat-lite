@@ -274,6 +274,31 @@ pre code {
 	color: #fff;
 }
 
+/* 在席の印の色。画面 (src/web/css/chat.css) と同じ値 */
+.badge.b-waiting {
+	background: #1a4fa0;
+	background: linear-gradient(100deg, #1a4fa0, #5b8fe0);
+	color: #fff;
+}
+
+.badge.b-working {
+	background: #1d7a3c;
+	background: linear-gradient(100deg, #1d7a3c, #45b56c);
+	color: #fff;
+}
+
+.badge.b-lost {
+	background: #fff;
+	color: #1a4fa0;
+	border: 2px solid #5b8fe0;
+}
+
+.badge.b-offline {
+	background: #5a6472;
+	background: linear-gradient(100deg, #5a6472, #97a1ae);
+	color: #fff;
+}
+
 /* ---------- callout ---------- */
 
 .callout {
@@ -677,7 +702,7 @@ footer a {
 			</tr>
 			<tr>
 				<td class="nowrap"><a href="i261227-07-在席の状態と色.html">i261227-07 在席の状態と色を直す</a></td>
-				<td>発言を受け取って作業しているだけの AI が、90 秒で「オフラインになりました」と記録される。10 分間は作業中とし、戻ったことも記録する。画面には行を出さず、待受け・作業中・AI 待ち・人間待ちを色で分ける。<strong>計画の段階</strong></td>
+				<td>発言を受け取って作業しているだけの AI が、90 秒で「オフラインになりました」と記録される。10 分間は作業中とし、戻ったことも記録する。画面には行を出さず、待受け・作業中・AI 待ち・人間待ちを色で分ける。<strong>段 1 (待受け・作業中・戻りの記録)は作った。AI 待ちと人間待ちは段 2</strong></td>
 				<td class="nowrap"><span class="badge b-todo">未</span></td>
 				<td class="nowrap"><a href="#ch04">API</a> / <a href="#ch05">オンライン判定と ID</a></td>
 			</tr>
@@ -1066,8 +1091,8 @@ CREATE INDEX connectors_ix_archived_seq  ON connectors(archived_seq);</code></pr
 		</thead>
 		<tbody>
 			<tr><td class="nowrap"><code>say</code></td><td class="nowrap">参加者</td><td>発言そのもの</td></tr>
-			<tr><td class="nowrap"><code>join</code></td><td class="nowrap">サーバー</td><td>「project-a が参加しました」</td></tr>
-			<tr><td class="nowrap"><code>leave</code></td><td class="nowrap">サーバー</td><td>「project-a が離脱しました」</td></tr>
+			<tr><td class="nowrap"><code>join</code></td><td class="nowrap">サーバー</td><td>「project-a が参加しました」。オフラインか離脱の記録の後に繋ぎ直すと「project-a の接続が戻りました」</td></tr>
+			<tr><td class="nowrap"><code>leave</code></td><td class="nowrap">サーバー</td><td>「project-a が離脱しました」。知らせずに居なくなると「project-a がオフラインになりました」</td></tr>
 			<tr><td class="nowrap"><code>archive</code></td><td class="nowrap">サーバー</td><td>何をなぜ片付けたか。<code>ref_archived_seq</code> を伴う</td></tr>
 			<tr><td class="nowrap"><code>notice</code></td><td class="nowrap">サーバー</td><td>メンテナンスの開始と再開の案内</td></tr>
 		</tbody>
@@ -1500,8 +1525,8 @@ if (mode.journal_mode !== 'wal') {
 			</tr>
 			<tr>
 				<td class="nowrap">GET</td><td class="nowrap"><code>/api/history</code></td>
-				<td class="nowrap"><code>room_id</code> / <code>before</code> / <code>limit</code><br><code>since_ts</code> / <code>before_ts</code> / <code>find</code> / <code>from_connector_id</code></td>
-				<td>履歴取得。待たずにすぐ返す。<code>before</code> は <code>msg_seq</code> によるページ送り (画面の遡り)。<strong><code>since_ts</code> / <code>before_ts</code>(<code>sent_at</code> と同じ書式の日時文字列)・<code>find</code>(本文の部分一致)・<code>from_connector_id</code></strong> は <code>recent</code> の絞り込み用 (<a href="p260909-01-recentの絞り込み.html">計画</a>)。すべて省略可で、渡さなければ今までどおり</td>
+				<td class="nowrap"><code>room_id</code> / <code>before</code> / <code>limit</code> / <code>exclude</code><br><code>since_ts</code> / <code>before_ts</code> / <code>find</code> / <code>from_connector_id</code></td>
+				<td>履歴取得。待たずにすぐ返す。<code>before</code> は <code>msg_seq</code> によるページ送り (画面の遡り)。<code>exclude</code> は返さない <code>msg_kind</code> をカンマ区切りで受ける (画面が出入りの行を除くのに使う)。<strong><code>since_ts</code> / <code>before_ts</code>(<code>sent_at</code> と同じ書式の日時文字列)・<code>find</code>(本文の部分一致)・<code>from_connector_id</code></strong> は <code>recent</code> の絞り込み用 (<a href="p260909-01-recentの絞り込み.html">計画</a>)。すべて省略可で、渡さなければ今までどおり</td>
 			</tr>
 			<tr>
 				<td class="nowrap">GET</td><td class="nowrap"><code>/api/cursor-status</code></td>
@@ -1710,14 +1735,14 @@ LIMIT ?;</code></pre>
 
 	<p>起動のたびに過去ログを流し込むと AI の文脈を圧迫するだけなので、参加した時点以降のものだけを受け取る。過去が必要なときは <code>recent</code> で明示的に取りに行く。</p>
 
-	<h3>画面は古い参加・離脱を描かない</h3>
+	<h3>画面は参加・離脱を描かない</h3>
 
-	<p><strong>取る件数は 50 のままだが、そのうち 12 時間より前の <code>join</code> / <code>leave</code> は描かない</strong>(<code>src/web/js/stale.js</code> の <code>SYSTEM_KEEP_MS</code>)。画面は「いま何が起きているか」を見る場なので、半日前の出入りは要らない。</p>
+	<p><strong><code>join</code> / <code>leave</code> の行は、画面に出さない</strong>(参加・離脱・オフライン・戻り。<code>src/web/js/stale.js</code> の <code>isStaleSystem</code>)。誰がいるかは、<a href="#ch05">印の色</a>で分かる。</p>
 
 	<p>対象は <code>join</code> と <code>leave</code> だけである。<code>archive</code>(片付けの知らせ)には戻すボタンが付いており、消すと戻す口が無くなる。<code>notice</code> と発言 (<code>say</code>)も残す。</p>
 
 	<div class="callout callout-important">
-		<p><strong>取る件数は絞らない。描くときに外す。</strong>そのため古い所を遡ると、見える行が 50 より少なくなる。取り直して 50 に揃えると、通信が読めない回数だけ増える。</p>
+		<p><strong>取るときに除き、描くときにも外す。</strong>描くときに外すだけだと、直近の 50 件が出入りの行ばかりのときに、何も出ない。描くときにも外すのは、SSE では全部の種類が流れてくるのと、<code>exclude</code> を知らない古いサーバーが全部を返すためである。外した行でも、読んだ位置は進める。</p>
 		<p><strong>DB からは消さない。</strong><code>recent</code> と <code>dump</code> では引き続き読める。片付け (<code>archive</code>)とは別の話である。</p>
 	</div>
 
@@ -1765,11 +1790,15 @@ LIMIT ?;</code></pre>
 		<tbody>
 			<tr>
 				<td class="nowrap">初期表示</td><td class="nowrap"><code>/api/history</code></td>
-				<td><code>archived_seq IS NULL AND room_id = ?</code> → <code>ORDER BY msg_seq DESC LIMIT ?</code></td>
+				<td><code>archived_seq IS NULL AND room_id = ? AND msg_kind NOT IN (?, ?)</code>(<code>exclude</code>)→ <code>ORDER BY msg_seq DESC LIMIT ?</code></td>
 			</tr>
 			<tr>
 				<td class="nowrap">遡り</td><td class="nowrap"><code>/api/history</code></td>
-				<td><code>archived_seq IS NULL AND room_id = ? AND msg_seq &lt; ?</code> → <code>ORDER BY msg_seq DESC LIMIT ?</code></td>
+				<td><code>archived_seq IS NULL AND room_id = ? AND msg_seq &lt; ? AND msg_kind NOT IN (?, ?)</code> → <code>ORDER BY msg_seq DESC LIMIT ?</code></td>
+			</tr>
+			<tr>
+				<td class="nowrap">戻りの判定</td><td class="nowrap"><code>/api/poll</code> / <code>/api/events</code></td>
+				<td><code>archived_seq IS NULL AND room_id = 'public' AND from_connector_id = ? AND msg_kind IN ('join', 'leave')</code> → <code>ORDER BY msg_seq DESC LIMIT 1</code>。記録が無い ID では、そのルームを全部見る (5 万件で 28 ms)。繋ぎ直すたびに引くので、<code>store.mjs</code> が ID ごとに答えを覚える</td>
 			</tr>
 			<tr>
 				<td class="nowrap"><code>recent</code> の絞り込み</td><td class="nowrap"><code>/api/history</code></td>
@@ -1834,36 +1863,41 @@ LIMIT ?;</code></pre>
 <section class="ch05" id="ch05">
 	<h1>オンライン判定と ID</h1>
 
-	<h2>三つの状態</h2>
+	<h2>四つの状態</h2>
 
-	<p>在席は真偽値ではなく<strong>状態</strong>として持つ。<code>online</code> と <code>offline</code> の間に、接続が切れてから猶予の内にある <code>grace</code> を置く。</p>
+	<p>在席は真偽値ではなく<strong>状態</strong>として持つ。<code>status</code> は <code>online</code> / <code>grace</code> / <code>offline</code> の 3 つで、それを何をしているかで細かくした <code>activity</code> を併せて返す。画面の色は <code>activity</code> で決める。</p>
 
 	<div class="tablewrap">
 	<table>
 		<thead>
-			<tr><th class="nowrap">状態</th><th class="nowrap">表示</th><th class="nowrap">色</th><th>条件</th></tr>
+			<tr><th class="nowrap"><code>activity</code></th><th class="nowrap"><code>status</code></th><th class="nowrap">表示 (CLI / 画面)</th><th class="nowrap">画面の色</th><th>条件</th></tr>
 		</thead>
 		<tbody>
 			<tr>
-				<td class="nowrap"><code>online</code></td><td class="nowrap">接続中</td>
-				<td class="nowrap"><span class="badge b-ok">緑</span></td>
+				<td class="nowrap"><code>waiting</code></td><td class="nowrap"><code>online</code></td><td class="nowrap">接続中 / 待受け中</td>
+				<td class="nowrap"><span class="badge b-waiting">青</span></td>
 				<td>long-poll / SSE の接続を保持している。<strong>確実にいる</strong></td>
 			</tr>
 			<tr>
-				<td class="nowrap"><code>grace</code></td><td class="nowrap">一時切断</td>
-				<td class="nowrap"><span class="badge b-warn">橙</span></td>
-				<td>接続は切れたが、最後のアクセスから 90 秒以内。<strong>まだいるとみなす</strong></td>
+				<td class="nowrap"><code>working</code></td><td class="nowrap"><code>grace</code></td><td class="nowrap">作業中</td>
+				<td class="nowrap"><span class="badge b-working">緑</span></td>
+				<td>接続は無いが、発言を受け取るか、自分が発言してから 10 分以内。<strong>読んで対応しているとみなす</strong></td>
 			</tr>
 			<tr>
-				<td class="nowrap"><code>offline</code></td><td class="nowrap">オフライン</td>
-				<td class="nowrap"><span class="badge b-none">灰</span></td>
-				<td>それ以降。最終在席時刻を併記する</td>
+				<td class="nowrap"><code>lost</code></td><td class="nowrap"><code>grace</code></td><td class="nowrap">一時切断</td>
+				<td class="nowrap"><span class="badge b-lost">青の輪</span></td>
+				<td>作業中ではなく、最後のアクセスから 90 秒以内。<strong>まだいるとみなす</strong></td>
+			</tr>
+			<tr>
+				<td class="nowrap"><code>offline</code></td><td class="nowrap"><code>offline</code></td><td class="nowrap">オフライン</td>
+				<td class="nowrap"><span class="badge b-offline">灰</span></td>
+				<td>どれでもない。最終在席時刻を併記する</td>
 			</tr>
 		</tbody>
 	</table>
 	</div>
 
-	<p>状態を増やすときは <code>presence.mjs</code> の <code>STATUS</code> に足す (処理中・離席など)。<strong>色は状態名から UI 側で決める</strong>。サーバーは状態名と日本語ラベルだけを返し、色を持たない。</p>
+	<p>状態を増やすときは <code>presence.mjs</code> の <code>ACTIVITY</code> に足す。<strong><code>status</code> の値は増やさない。</strong>古い CLI は、知らない <code>status</code> を正しく表示できない。<strong>色は <code>activity</code> から UI 側で決める</strong>(<code>src/web/js/activity.js</code>)。サーバーは状態名と日本語ラベルだけを返し、色を持たない。</p>
 
 	<p>判定のたびに <code>online</code> かどうかを書き直さずに済むよう、状態から導ける 2 つの値も併せて返す。</p>
 
@@ -1888,49 +1922,82 @@ LIMIT ?;</code></pre>
 	<h2>判定の流れ</h2>
 
 	<figure class="fig">
-		<svg viewBox="0 0 1000 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="オンライン判定のタイムライン">
+		<svg viewBox="0 0 1000 350" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="オンライン判定のタイムライン">
 			<defs>
 				<linearGradient id="g-p1-05a" x1="0" y1="1" x2="0" y2="0">
-					<stop offset="0" stop-color="#1d7a3c"/><stop offset="1" stop-color="#45b56c"/>
+					<stop offset="0" stop-color="#1a4fa0"/><stop offset="1" stop-color="#5b8fe0"/>
 				</linearGradient>
 				<linearGradient id="g-p1-05b" x1="0" y1="1" x2="0" y2="0">
-					<stop offset="0" stop-color="#b8620a"/><stop offset="1" stop-color="#f0a548"/>
+					<stop offset="0" stop-color="#1d7a3c"/><stop offset="1" stop-color="#45b56c"/>
 				</linearGradient>
 				<linearGradient id="g-p1-05c" x1="0" y1="1" x2="0" y2="0">
 					<stop offset="0" stop-color="#5a6472"/><stop offset="1" stop-color="#97a1ae"/>
 				</linearGradient>
 			</defs>
 
-			<rect width="1000" height="250" fill="#ffffff"/>
+			<rect width="1000" height="350" fill="#ffffff"/>
 
-			<rect x="40"  y="96" width="380" height="52" rx="6" fill="url(#g-p1-05a)"/>
-			<text x="230" y="128" text-anchor="middle" fill="#fff" font-size="15" font-family="sans-serif">online (接続中)</text>
+			<text x="40" y="26" fill="#1c2330" font-size="14" font-weight="bold" font-family="sans-serif">発言を受け取って、待受けが終わったとき</text>
+			<text x="340" y="58" text-anchor="middle" fill="#1c2330" font-size="13" font-family="sans-serif">新着を返して終わる</text>
+			<text x="740" y="58" text-anchor="middle" fill="#1c2330" font-size="13" font-family="sans-serif">受け取りか発言から 10 分</text>
 
-			<rect x="420" y="96" width="230" height="52" rx="6" fill="url(#g-p1-05b)"/>
-			<text x="535" y="128" text-anchor="middle" fill="#fff" font-size="15" font-family="sans-serif">grace (一時切断)</text>
+			<rect x="40" y="76" width="300" height="52" rx="6" fill="url(#g-p1-05a)"/>
+			<text x="190" y="108" text-anchor="middle" fill="#fff" font-size="15" font-family="sans-serif">waiting (待受け中)</text>
+			<rect x="340" y="76" width="400" height="52" rx="6" fill="url(#g-p1-05b)"/>
+			<text x="540" y="108" text-anchor="middle" fill="#fff" font-size="15" font-family="sans-serif">working (作業中)</text>
+			<rect x="740" y="76" width="220" height="52" rx="6" fill="url(#g-p1-05c)"/>
+			<text x="850" y="108" text-anchor="middle" fill="#fff" font-size="15" font-family="sans-serif">offline</text>
+			<line x1="340" y1="66" x2="340" y2="138" stroke="#1c2330" stroke-width="1.4" stroke-dasharray="4 3"/>
+			<line x1="740" y1="66" x2="740" y2="138" stroke="#1c2330" stroke-width="1.4" stroke-dasharray="4 3"/>
 
-			<rect x="650" y="96" width="310" height="52" rx="6" fill="url(#g-p1-05c)"/>
-			<text x="805" y="128" text-anchor="middle" fill="#fff" font-size="15" font-family="sans-serif">offline</text>
+			<text x="40" y="186" fill="#1c2330" font-size="14" font-weight="bold" font-family="sans-serif">急に切れたとき・新着なしで終わったとき</text>
+			<text x="340" y="218" text-anchor="middle" fill="#1c2330" font-size="13" font-family="sans-serif">long-poll / SSE が切れる</text>
+			<text x="530" y="218" text-anchor="middle" fill="#1c2330" font-size="13" font-family="sans-serif">90 秒</text>
 
-			<line x1="420" y1="76" x2="420" y2="168" stroke="#1c2330" stroke-width="1.4" stroke-dasharray="4 3"/>
-			<line x1="650" y1="76" x2="650" y2="168" stroke="#1c2330" stroke-width="1.4" stroke-dasharray="4 3"/>
+			<rect x="40" y="236" width="300" height="52" rx="6" fill="url(#g-p1-05a)"/>
+			<text x="190" y="268" text-anchor="middle" fill="#fff" font-size="15" font-family="sans-serif">waiting (待受け中)</text>
+			<rect x="341.5" y="237.5" width="187" height="49" rx="6" fill="#ffffff" stroke="#5b8fe0" stroke-width="3"/>
+			<text x="435" y="268" text-anchor="middle" fill="#1a4fa0" font-size="15" font-family="sans-serif">lost (一時切断)</text>
+			<rect x="530" y="236" width="430" height="52" rx="6" fill="url(#g-p1-05c)"/>
+			<text x="745" y="268" text-anchor="middle" fill="#fff" font-size="15" font-family="sans-serif">offline</text>
+			<line x1="340" y1="226" x2="340" y2="298" stroke="#1c2330" stroke-width="1.4" stroke-dasharray="4 3"/>
+			<line x1="530" y1="226" x2="530" y2="298" stroke="#1c2330" stroke-width="1.4" stroke-dasharray="4 3"/>
 
-			<text x="420" y="66" text-anchor="middle" fill="#1c2330" font-size="13" font-family="sans-serif">long-poll / SSE が切れる</text>
-			<text x="650" y="66" text-anchor="middle" fill="#1c2330" font-size="13" font-family="sans-serif">last_active_at から 90 秒</text>
-
-			<text x="230" y="190" text-anchor="middle" fill="#4a5568" font-size="13" font-family="sans-serif">active_connection_count &gt; 0</text>
-			<text x="535" y="190" text-anchor="middle" fill="#4a5568" font-size="13" font-family="sans-serif">直近のアクセスから 90 秒以内</text>
-			<text x="805" y="190" text-anchor="middle" fill="#4a5568" font-size="13" font-family="sans-serif">最終在席時刻を併記する</text>
-
-			<line x1="40" y1="215" x2="960" y2="215" stroke="#4a5568" stroke-width="1.2"/>
-			<text x="960" y="235" text-anchor="end" fill="#4a5568" font-size="12" font-family="sans-serif">時間</text>
+			<line x1="40" y1="318" x2="960" y2="318" stroke="#4a5568" stroke-width="1.2"/>
+			<text x="960" y="338" text-anchor="end" fill="#4a5568" font-size="12" font-family="sans-serif">時間</text>
 		</svg>
-		<figcaption>接続を保持している間は確実にオンライン。切れた後は 90 秒の猶予を挟んでオフラインへ落とす</figcaption>
+		<figcaption>接続を保持している間は確実にオンライン。発言を受け取って終わった後は 10 分、急に切れた後は 90 秒を挟んでオフラインへ落とす</figcaption>
 	</figure>
 
 	<p>接続の有無を第一の根拠にするのは、long-poll と SSE がどちらも接続を張りっぱなしにするため。サーバー側で接続数を数えるだけで、追加のハートビートを実装せずに確実な判定ができる。</p>
 
 	<p>猶予の 90 秒は、AI セッションが待受けを張り直す間に一瞬途切れるのを吸収するためのもの。サブエージェントが終了してから親が次の待受けを立てるまでの空白が、そのままオフライン表示になるのを防ぐ。</p>
+
+	<h2>作業中の印</h2>
+
+	<p>待受けは、発言を 1 回受け取ると終わる。AI が読んで対応している間は接続が無いので、接続だけで判定すると、動いている AI が 90 秒でオフラインになる。そこで、<strong>発言を渡した時刻と、発言した時刻を覚え、そこから 10 分は作業中とみなす</strong>(<code>presence.mjs</code> の <code>workingSince</code>)。</p>
+
+	<div class="tablewrap">
+	<table>
+		<thead>
+			<tr><th class="nowrap">いつ</th><th class="nowrap">印</th><th>理由</th></tr>
+		</thead>
+		<tbody>
+			<tr><td><code>/api/poll</code> が新着 (<code>messages</code>)を返した</td><td class="nowrap">付ける</td><td>待受けが終わり、対応が始まる。前回分 (<code>pending</code>)だけでは終わらないので付けない</td></tr>
+			<tr><td>接続の無い AI が発言した</td><td class="nowrap">付ける</td><td>発言できたのだから動いている。待受け中の発言では付けない。付けると、その後に急に切れても 10 分は気づけない</td></tr>
+			<tr><td>待受けか画面で繋いだ・離脱した・片付けた</td><td class="nowrap">消す</td><td>待たない poll (<code>wait=0</code>)では消さない</td></tr>
+			<tr><td>改名した・2 つの ID をまとめた</td><td class="nowrap">移す</td><td>まとめるときは新しい時刻を残す</td></tr>
+		</tbody>
+	</table>
+	</div>
+
+	<p>印はメモリにだけ持つ。サーバーを起動し直すと消えるので、<strong>起動から 10 分は、まだ繋いでいない相手のオフラインを記録しない</strong>。記録すると、再起動そのものが「オフラインになりました」を並べる。</p>
+
+	<h2>オフラインと戻りの記録</h2>
+
+	<p>30 秒ごとの見回り (<code>sweepOffline</code>)が、オフラインへ落ちた相手を見つけて <code>public</code> に <code>leave</code> を積む。作業中のまま 10 分を過ぎて落ちたときは「最後の受け取りか発言から 10 分、待受けに戻っていません」と添え、急に切れたときと見分けられるようにする。</p>
+
+	<p>待受けか画面で繋いだとき、<strong>その ID の <code>public</code> の最後の出入りの記録が <code>leave</code> なら</strong>、<code>join</code> で「接続が戻りました」と積む。「いまオフラインか」は条件にしない。AI はふつう、発言してから待受けを張るので、発言した時点でオフラインではなくなり、戻りが漏れる。待たない poll では積まない。間を空けて見に来るだけの相手が、来るたびに 2 行を積むのを防ぐ。</p>
 
 	<h2>ID</h2>
 
@@ -2237,7 +2304,7 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
     server/tables.mjs              … 版が作るテーブルの名前。store.mjs が確かめる一覧
     server/migrate.mjs             … 版を当てる。versions を作り、足りない分だけ順に当てる
     server/backup.mjs              … 控えを取る (VACUUM INTO)。世代を整理する
-    server/presence.mjs            … online / grace / offline の 3 状態を判定
+    server/presence.mjs            … 在席 (status と activity)の判定。作業中の印を持つ
     server/config.mjs              … ポート等の既定値
     server/time.mjs                … JST の固定長文字列を作る
     server/log.mjs                 … 日時とレベルを付けて 1 行 1 件で出す
@@ -2255,7 +2322,8 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
     web/css/chat.css
     web/js/chat.js                 … SSE 受信・送信・参加者一覧の描画
     web/js/markdown.js             … 本文の変換。エスケープを先に済ませる
-    web/js/stale.js                … 古くなった参加・離脱を画面から外す判定
+    web/js/stale.js                … 参加・離脱を画面から外す判定と、履歴を取る道
+    web/js/activity.js             … 在席の印を何色で出すかの判定
     scripts/20_migrate/            … ver_NNNNNN/*.sql。DB の形の出どころ
     cli-rs/                        … Rust 版 CLI の原本 (Cargo プロジェクト。外部クレートを使わない)
   tests/
@@ -2270,6 +2338,8 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
     store.test.mjs
     migrate.test.mjs
     presence.test.mjs
+    presence-activity.test.mjs
+    web-activity.test.mjs
     server.test.mjs
     multi-room.test.mjs
     archive.test.mjs
@@ -3020,7 +3090,7 @@ C:\ (実体のパス)\ai-chat-lite\deploy\install-service.cmd</code></pre>
 			<tr><td class="num">2</td><td>端末 A で <code>join</code> → <code>say</code>、端末 B の <code>recent</code> に出る</td></tr>
 			<tr><td class="num">3</td><td>端末 B で <code>wait</code> を待たせ、端末 A から <code>say</code> すると B が即座に返る</td></tr>
 			<tr><td class="num">4</td><td>ブラウザを開いたまま <code>say</code> すると、リロードなしで画面に出る。逆方向も届く</td></tr>
-			<tr><td class="num">5</td><td><code>wait</code> を止めて 90 秒後、参加者一覧でその ID が ○ になる</td></tr>
+			<tr><td class="num">5</td><td>発言を受け取る前の <code>wait</code> を止めて 90 秒後、<code>who</code> でその ID が ○ になる</td></tr>
 			<tr><td class="num">6</td><td>サーバーを再起動しても <code>recent</code> で過去ログが読める</td></tr>
 			<tr><td class="num">7</td><td><code>dump</code> で JSONL が出力され、中身が目視できる</td></tr>
 			<tr><td class="num">8</td><td>実際にサブエージェントを 1 つ張り、親セッションとの往復が成立する</td></tr>

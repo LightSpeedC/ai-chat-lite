@@ -140,6 +140,7 @@ test('表示に必要な項目が揃っている', () => {
 	const p = presence.getPresence('test-online-connector');
 	assert.deepEqual(Object.keys(p).sort(), [
 		'active_connection_count',
+		'activity',
 		'connected',
 		'connector_id',
 		'connector_role',

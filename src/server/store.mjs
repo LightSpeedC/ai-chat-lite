@@ -181,6 +181,13 @@ const stmt = {
 		WHERE archived_seq IS NULL AND connector_id = ? AND room_id = ? AND acked_seq < ?
 	`),
 	selectCursorsOf: db.prepare('SELECT * FROM cursors WHERE archived_seq IS NULL AND connector_id = ? ORDER BY room_id'),
+	// 出入りの記録のうち、いちばん新しいもの。繋いだときに、戻りを記録するかを決める
+	selectLastMove: db.prepare(`
+		SELECT msg_kind FROM messages
+		WHERE archived_seq IS NULL AND room_id = ? AND from_connector_id = ? AND msg_kind IN ('join', 'leave')
+		ORDER BY msg_seq DESC
+		LIMIT 1
+	`),
 	selectRange: db.prepare(
 		'SELECT * FROM messages WHERE room_id = ? AND msg_seq > ? AND msg_seq <= ? AND archived_seq IS NULL ORDER BY msg_seq'
 	),
@@ -241,6 +248,7 @@ export function addMessage({ roomId, fromConnectorId, kind = 'say', toConnectorI
 		db.exec('ROLLBACK');
 		throw err;
 	}
+	if (kind === 'join' || kind === 'leave') lastMoves.set(moveKey(roomId, fromConnectorId), kind);
 	return withReplyId({
 		msg_id: msgId,
 		msg_seq: Number(result.lastInsertRowid),
@@ -272,18 +280,31 @@ export function getBefore(roomId, before, limit) {
 }
 
 /**
- * 期間・検索・差出人で絞り込んで返す (recent の --since 系)。古い順。
+ * 期間・検索・差出人・種類で絞り込んで返す (recent の --since 系と、画面の履歴)。古い順。
  *
- * 条件は渡された分だけ足す。組み合わせが 16 通りあるため、あらかじめ
+ * 条件は渡された分だけ足す。組み合わせが多いため、あらかじめ
  * 用意した prepared statement では足りず、呼ぶたびに組み立てる。
  * recent は連打されるものではないので、都度の prepare で困らない。
  *
+ * exclude (除く msg_kind)と beforeSeq (msg_seq のページ送り)は画面が使う (i261227-07)。
+ * 除いてから件数を数えるので、直近が出入りの行ばかりでも発言が limit 件まで返る。
+ *
  * @param {string} roomId
- * @param {{ sinceTs?: string, beforeTs?: string, find?: string, from?: string, limit?: number }} opts
+ * @param {{ sinceTs?: string, beforeTs?: string, find?: string, from?: string,
+ *           exclude?: Set<string>, beforeSeq?: number | null, limit?: number }} opts
  */
-export function getFiltered(roomId, { sinceTs, beforeTs, find, from, limit } = {}) {
+export function getFiltered(roomId, { sinceTs, beforeTs, find, from, exclude, beforeSeq, limit } = {}) {
 	const clauses = ['archived_seq IS NULL', 'room_id = ?'];
 	const params = [roomId];
+
+	if (beforeSeq != null) {
+		clauses.push('msg_seq < ?');
+		params.push(beforeSeq);
+	}
+	if (exclude?.size > 0) {
+		clauses.push(`msg_kind NOT IN (${[...exclude].map(() => '?').join(', ')})`);
+		params.push(...exclude);
+	}
 
 	if (sinceTs) {
 		clauses.push('sent_at >= ?');
@@ -436,6 +457,27 @@ export function getRange(roomId, sinceSeq, uptoSeq) {
 	return stmt.selectRange.all(roomId, sinceSeq, uptoSeq).map(withReplyId);
 }
 
+/*
+ * 最後の出入りの覚え。`ルーム|ID` → 'join' | 'leave' | null (記録が無い)。
+ *
+ * 待受けは 240 秒ごとと、発言を受け取るたびに繋ぎ直し、そのたびに引く。出入りの記録が
+ * 無い ID では、そのルームを全部見ることになる (5 万件で 28 ms)。ID ごとに 1 回で済ませる。
+ *
+ * 発言を書き換えるのはこのファイルだけなので、追加では更新し、片付け・戻し・改名では
+ * まとめて捨てる。どちらも忘れると、戻りの記録が漏れるか、何度も積まれる。
+ */
+const lastMoves = new Map();
+const moveKey = (roomId, connectorId) => `${roomId}|${connectorId}`;
+
+/** そのルームで、その参加者が最後に残した出入りの種類。無ければ null */
+export function getLastMove(roomId, connectorId) {
+	const key = moveKey(roomId, connectorId);
+	if (!lastMoves.has(key)) {
+		lastMoves.set(key, stmt.selectLastMove.get(roomId, connectorId)?.msg_kind ?? null);
+	}
+	return lastMoves.get(key);
+}
+
 /** その参加者の全ルーム分の位置。診断用 */
 export function listCursors(connectorId) {
 	return stmt.selectCursorsOf.all(connectorId);
@@ -545,6 +587,7 @@ export function archive({ kind, id, withMessages = false, byConnectorId, descrip
 		}
 
 		db.exec('COMMIT');
+		lastMoves.clear();
 		return { archived_seq: seq, counts, description, archived_at: at };
 	} catch (err) {
 		db.exec('ROLLBACK');
@@ -573,6 +616,7 @@ export function restore(archivedSeq) {
 		}
 		db.prepare('DELETE FROM archives WHERE archived_seq = ?').run(seq);
 		db.exec('COMMIT');
+		lastMoves.clear();
 		return { restored, row };
 	} catch (err) {
 		db.exec('ROLLBACK');
@@ -684,6 +728,7 @@ export function renameConnector(fromId, toId, { merge = false } = {}) {
 			),
 		};
 		db.exec('COMMIT');
+		lastMoves.clear();
 		return result;
 	} catch (err) {
 		db.exec('ROLLBACK');

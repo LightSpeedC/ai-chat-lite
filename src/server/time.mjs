@@ -36,9 +36,11 @@ export function nowJst() {
  *
  * 「90 秒以内かどうか」の判定に使う。DB に入っている値と同じ固定長の文字列に
  * してから比較すれば、Date のパース (ローカルタイムゾーン依存)を挟まずに済む。
+ *
+ * now は「いま」とみなす時刻 (ミリ秒)。試験で、時間を待たずに先の判定を見るために渡す。
  */
-export function jstBefore(ms) {
-	return format(new Date(Date.now() + JST_OFFSET_MS - ms));
+export function jstBefore(ms, now = Date.now()) {
+	return format(new Date(now + JST_OFFSET_MS - ms));
 }
 
 /**
