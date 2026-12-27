@@ -300,6 +300,7 @@ pub fn announce_env(client: &Client) {
 		admin_token: None,
 		retry_times: 0,
 		retry_interval_sec: client.retry_interval_sec,
+		proxy_read_sec: client.proxy_read_sec,
 	};
 	if let Ok(info) = quiet.call("GET", "/api/version", None, timeout) {
 		let env = info.get("env").and_then(|v| v.as_str()).unwrap_or("");

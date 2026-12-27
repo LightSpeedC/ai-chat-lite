@@ -21,7 +21,8 @@
  */
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -29,12 +30,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { decideRoute, parseProxyUrl } from '../src/client/chat-proxy.mjs';
 import { EXIT_UNREACHABLE, PROXY_WAIT_SEC } from '../src/client/options.mjs';
+import { createMaintenanceHandler } from '../src/server/maintenance-handler.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CASES = JSON.parse(readFileSync(join(root, 'tests', 'helpers', 'proxy-cases.json'), 'utf8'));
 const EXE = join(root, 'target', process.platform === 'win32' ? 'aichat-rs.exe' : 'aichat-rs');
 const CLIENT = join(root, 'src', 'client', 'chat.mjs');
 const FAST = pathToFileURL(join(root, 'tests', 'helpers', 'fast-timers.mjs')).href;
+const FAST_READ = pathToFileURL(join(root, 'tests', 'helpers', 'fast-read.mjs')).href;
 const DATA = join(root, 'tmp', '_data', 'unit-client-proxy');
 
 /** 認証の値。どの出力にも出てはいけない。% の符号・元の値・Basic の値の 3 通りを見る */
@@ -57,6 +60,9 @@ const CLIS = [
 	{ name: 'Rust 版', isNode: false, cmd: EXE, pre: [], skip: existsSync(EXE) ? false : 'aichat-rs が無い (先にビルドしてください)' },
 ];
 
+/** 黙った相手を見切るまでの上限も縮めた CLI。Rust 版は縮める口が無いので、本当に待つ */
+const withFastRead = (cli) => (cli.isNode ? { ...cli, pre: ['--import', FAST_READ, ...cli.pre] } : cli);
+
 /** 試験を並べて流す数。CLI を起こすのは重いので、起こしすぎない */
 const LANES = 5;
 
@@ -70,6 +76,27 @@ const html = (status) => reply(status, 'text/html', `<html><body>${status} proxy
 /** 途中で切れた応答。長さは 500 と書いてあるのに、足りない */
 const BROKEN = 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"messages":[';
 
+/** 答えも切りもしない。間の接続が黙って切れたときと、同じに見える */
+const SILENT = { keep: '' };
+
+/** 本物のサーバーがメンテナンス中に返すものを、1 度だけ受け取る */
+async function realMaintenanceReply(reason) {
+	const server = createHttpServer(createMaintenanceHandler({ reason }));
+	await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+	try {
+		return await new Promise((ok, ng) => {
+			let text = '';
+			const sock = connect(server.address().port, '127.0.0.1', () => sock.write('GET /api/connectors HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'));
+			sock.setEncoding('utf8');
+			sock.on('data', (d) => (text += d));
+			sock.on('end', () => ok(text));
+			sock.on('error', ng);
+		});
+	} finally {
+		server.close();
+	}
+}
+
 /** サーバーのふりをする。path は、絶対 URI のときも相手から見たパス */
 function asServer(path) {
 	if (path.startsWith('/api/version')) return json({ env: 'test' });
@@ -77,6 +104,9 @@ function asServer(path) {
 	if (path.startsWith('/api/say')) return json({ msg_id: 'm261227-01' });
 	if (path.startsWith('/api/cursor-status')) return json({ first_time: false, rooms: [] });
 	if (path.startsWith('/api/admin/exit')) return json({ exit_code: 0, note: '止めます', will_restart: false, managed_by: null });
+	if (path.startsWith('/api/admin/rename-preview')) {
+		return json({ connectors: 1, cursors: 1, messages_from: 0, messages_to: 0, messages_body: 0, archives: 0, archive_targets: 0 });
+	}
 	if (path.startsWith('/api/poll')) {
 		const message = {
 			room_id: 'public', msg_id: 'm261227-02', msg_seq: 2, sent_at: '2026/12/27 15:00:00.000',
@@ -180,6 +210,10 @@ function runCli(cli, args, env = {}, { secrets = SECRETS, cwd = DATA, limitMs = 
 const ME = ':test-proxy1:';
 const WHO = ['who', '-u', TARGET];
 const SAY = ['say', ME, 'こんにちは', '-u', TARGET];
+const RENAME = ['rename', ME, 'connector', ':test-old:', ':test-new:', '--yes', '-u', TARGET];
+
+/** 送る要求 (path で始まるもの)だけを answer にし、ほかはサーバーのふりをする */
+const onlyAt = (path, answer) => (asked) => (asked.split('?')[0] === path ? answer : asServer(asked));
 
 before(() => {
 	rmSync(DATA, { recursive: true, force: true });
@@ -386,12 +420,52 @@ function quickGroups(cli) {
 				assert.match(stdout, /まだ誰も参加していません/);
 			}));
 
-		test('502 の後に繋がれば、発言は 1 回だけ届く', () =>
-			withRelay((path, n) => (n === 2 ? html('502 Bad Gateway') : asServer(path)), async (relay) => {
+		test('待ちの前の問い合わせと、確定の応答が黙って途切れても、待受けは止まらない', { skip: cli.isNode ? false : 'client/proxy_tests.rs で見る (本当に 60 秒ずつ待つため)' }, () => {
+			// 1: 版 / 2: 読んだ位置 (黙る) / 3: 読んだ位置 / 4: 待ち / 5: 確定 (黙る) / 6: 確定
+			const message = { room_id: 'public', msg_id: 'm261227-01', msg_seq: 1, sent_at: '2026/12/27 15:00:00.000', msg_kind: 'say', from_connector_id: 'test-other', msg_body: '前回分' };
+			const polled = json({ messages: [message], pending: [message], rooms: [{ room_id: 'public', since: 1 }] });
+			return withRelay((path, n) => (n === 2 || n === 5 ? SILENT : path.startsWith('/api/poll') ? polled : asServer(path)), async (relay) => {
+				const { code, stdout, stderr } = await runCli(withFastRead(cli), ['wait', ME, '--wait-sec', '120', '-u', TARGET, '-a', 'dummy'], { http_proxy: relay.url }, { limitMs: SLOW_LIMIT_MS });
+				assert.equal(code, 0, stderr);
+				assert.match(stdout, /前回分/);
+				assert.deepEqual(firstLines(relay).map((l) => /\/api\/([a-z-]+)/.exec(l)[1]), ['version', 'cursor-status', 'cursor-status', 'poll', 'ack', 'ack']);
+			});
+		});
+
+		test('途中経過の応答 (1xx)と長いヘッダが来ても、答えを読む', () => {
+			const interim = 'HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n';
+			const long = (text) => text.replace('\r\n', `\r\nX-Long: ${'a'.repeat(30_000)}\r\n`);
+			return withRelay((path) => interim + long(asServer(path)), async (relay) => {
+				const { code, stdout, stderr } = await runCli(cli, WHO, { http_proxy: relay.url });
+				assert.equal(code, 0, stderr);
+				assert.match(stdout, /まだ誰も参加していません/);
+			});
+		});
+
+		/*
+		 * 答えは、本物の受け口 (src/server/maintenance-handler.mjs)が作ったものを使う。
+		 * CLI は 503 の文が決まったものと同じかを見るので、サーバーの文だけが変わると、
+		 * 入れ替えの間の待受けに「プロキシが相手に繋げません」と出るようになる。
+		 */
+		test('本物のサーバーのメンテナンスの 503 は、メンテナンス中と読んで待つ', async () => {
+			const down = await realMaintenanceReply('入れ替え中');
+			assert.match(down, /^HTTP\/1\.1 503 /);
+			await withRelay((path, n) => (n === 2 ? down : asServer(path)), async (relay) => {
+				const { code, stderr } = await runCli(cli, WHO, { http_proxy: relay.url });
+				assert.equal(code, 0, stderr);
+				assert.match(stderr, /^メンテナンス中です: 入れ替え中$/m);
+				assert.doesNotMatch(stderr, /プロキシ/);
+				assert.equal(relay.raws.length, 3);
+			});
+		});
+
+		test('503 の後に繋がれば、発言は 1 回だけ届く', () =>
+			// 503 は、プロキシが相手へ渡す前に断ったとき。届いていないので送り直す
+			withRelay((path, n) => (n === 2 ? html('503 Service Unavailable') : asServer(path)), async (relay) => {
 				const { code, stdout, stderr } = await runCli(cli, SAY, { http_proxy: relay.url });
 				assert.equal(code, 0, stderr);
 				assert.match(stdout, /送信しました \(m261227-01\)/);
-				assert.match(stderr, /プロキシが相手に繋げません \(502\)/);
+				assert.match(stderr, /プロキシが相手に繋げません \(503\)/);
 				assert.match(stderr, /繋ぎ直します/);
 				assert.equal(relay.raws.length, 3);
 			}));
@@ -412,6 +486,36 @@ function quickGroups(cli) {
 				assert.equal(count, 2, '粘っている');
 			});
 		}
+
+		for (const [what, args, path, check] of [
+			['発言', SAY, '/api/say', 'recent'],
+			['名前の変更', RENAME, '/api/admin/rename', 'recent・who・archives'],
+		]) {
+			test(`${what}を断られたら (403)、届いたかの確かめ方も添える`, async () => {
+				const { code, stderr } = await via(onlyAt(path, html('403 Forbidden')), args);
+				assert.equal(code, 1);
+				assert.match(stderr, /プロキシが応答しました \(403\)/);
+				assert.match(stderr, new RegExp(`^  届いたか分かりません。送り直す前に、${check} で確かめてください$`, 'm'));
+			});
+
+			test(`${what}で 502 が返ったら、送り直さず、確かめる先を出す`, async () => {
+				// 502 は、相手へ渡した後に切れたときにも返る。届いているかもしれない
+				const { code, stderr, count } = await via(onlyAt(path, html('502 Bad Gateway')), args);
+				assert.equal(code, 1);
+				assert.match(stderr, /プロキシが、サーバーの応答を受け取れませんでした \(502\)。届いたか分かりません/);
+				assert.match(stderr, new RegExp(`^  送り直す前に、${check} で確かめてください$`, 'm'));
+				assert.equal(count, args === SAY ? 2 : 3, '送り直した');
+			});
+		}
+
+		test('読むだけのコマンドと、発言の 407 には、届いたかの話を出さない', async () => {
+			const read = await via(() => html('403 Forbidden'), WHO);
+			const said = await via(onlyAt('/api/say', html('407 Proxy Authentication Required')), SAY);
+			for (const { code, stderr } of [read, said]) {
+				assert.equal(code, 1);
+				assert.doesNotMatch(stderr, /届いたか/);
+			}
+		});
 
 		for (const status of ['403 Forbidden', '302 Found', '200 OK']) {
 			test(`${status} の HTML は、番号を添えて止まる`, async () => {
@@ -495,6 +599,16 @@ function giveUpGroup(cli) {
 			});
 		}
 
+		// 上限は 60 秒。Rust 版は本当に待つ。node 版は fast-read が 10 秒に縮める
+		test('発言の答えが黙って途切れたら、上限で見切り、送り直さない', () =>
+			withRelay(onlyAt('/api/say', SILENT), async (relay) => {
+				const { code, stderr } = await runCli(withFastRead(cli), SAY, { http_proxy: relay.url }, { limitMs: SLOW_LIMIT_MS });
+				assert.equal(code, 1, stderr);
+				assert.match(stderr, /プロキシから、応答を受け取れませんでした。届いたか分かりません/);
+				assert.match(stderr, /^  送り直す前に、recent で確かめてください$/m);
+				assert.equal(relay.raws.length, 2, '送り直した');
+			}));
+
 		test('プロキシの名前が引けなくても、その名前を出さない', async () => {
 			const { stderr } = await giveUp(asServer, { http_proxy: `http://${USERINFO}@proxy-himitsu.invalid:3128` });
 			assert.match(stderr, /サーバーに繋がりません: http:\/\/server\.example:8787 \(プロキシ経由\)/);
@@ -525,10 +639,13 @@ function giveUpGroup(cli) {
 				assert.match(stderr, /諦めました: 繋がりません \(.+、プロキシ経由\)/);
 			});
 
-			test('error を文字列で持たない JSON の 503 は、プロキシの応答と見なす', async () => {
-				const { stderr } = await giveUp(() => json({ message: 'proxy-himitsu.example' }, '503 Service Unavailable'));
-				assert.match(stderr, /諦めました: プロキシが相手に繋げません \(503\)/);
-			});
+			for (const body of [{ message: 'proxy-himitsu.example' }, { error: 'upstream', detail: 'proxy-himitsu.example' }]) {
+				test(`サーバーの文でない JSON の 503 は、プロキシの応答と見なす (${Object.keys(body)})`, async () => {
+					const { stderr } = await giveUp(() => json(body, '503 Service Unavailable'));
+					assert.match(stderr, /諦めました: プロキシが相手に繋げません \(503\)/);
+					assert.doesNotMatch(stderr, /メンテナンス|upstream/);
+				});
+			}
 
 			test('サーバーのメンテナンスの 503 は、プロキシを通しても今までと同じ', async () => {
 				const { stderr } = await giveUp(() => json({ error: 'メンテナンス中です', detail: 'DB を作り直しています', retry_after_sec: 60 }, '503 Service Unavailable'));
@@ -562,8 +679,10 @@ test('2 本の CLI で、プロキシのときの文と終了コードが同じ'
 	for (const [args, answer] of [
 		[WHO, () => html('407 Proxy Authentication Required')],
 		[WHO, () => html('403 Forbidden')],
-		[SAY, (path) => (path.startsWith('/api/say') ? html('504 Gateway Timeout') : asServer(path))],
-		[SAY, (path) => (path.startsWith('/api/say') ? BROKEN : asServer(path))],
+		[SAY, onlyAt('/api/say', html('502 Bad Gateway'))],
+		[SAY, onlyAt('/api/say', html('403 Forbidden'))],
+		[SAY, onlyAt('/api/say', BROKEN)],
+		[RENAME, onlyAt('/api/admin/rename', html('403 Forbidden'))],
 		[['restart', ME, '--yes', '--admin-token', 'dummy', '-u', TARGET], asServer],
 	]) {
 		await withRelay(answer, (relay) => same(args, { http_proxy: relay.url }));
@@ -580,21 +699,37 @@ test('node 版の https:// の相手は、変数があっても今までどお�
 		assert.doesNotMatch(out, /プロキシ|no_proxy/);
 	}));
 
+/*
+ * 共通の決めごとで、プロキシのある PC には NODE_USE_ENV_PROXY=1 を入れる。node の
+ * fetch はこれで中継を通る。CLI は node:http に自分で書くので、二重に通ったり、
+ * この PC 宛てまで回ったりしないことを見る。bun の fetch は、設定が無くても通る。
+ */
+async function assertOnce(cli, env) {
+	await withRelay(asServer, (server) =>
+		withRelay(asServer, async (relay) => {
+			const { code, out } = await runCli(cli, SAY, { ...env, http_proxy: relay.url });
+			assert.equal(code, 0, out);
+			assert.deepEqual(firstLines(relay), [`GET ${TARGET}/api/version HTTP/1.1`, `POST ${TARGET}/api/say HTTP/1.1`]);
+			for (const raw of relay.raws) assert.equal(raw.match(/^proxy-authorization:/gim)?.length, 1);
+
+			relay.raws.length = 0;
+			for (const place of [['-p', String(server.port)], ['-u', `http://127.0.0.1:${server.port}`]]) {
+				server.raws.length = 0;
+				const secrets = SECRETS.filter((s) => s !== '127.0.0.1');
+				const direct = await runCli(cli, ['who', ...place], { ...env, http_proxy: relay.url }, { secrets });
+				assert.equal(direct.code, 0, direct.out);
+				assert.equal(relay.raws.length, 0, 'この PC 宛てが、プロキシへ回った');
+				assert.deepEqual(firstLines(server), ['GET /api/version HTTP/1.1', 'GET /api/connectors HTTP/1.1']);
+			}
+		})
+	);
+}
+
+test('NODE_USE_ENV_PROXY=1 の node でも、中継は 1 回だけ通り、この PC 宛ては通らない', () => assertOnce(CLIS[0], { NODE_USE_ENV_PROXY: '1' }));
+
 const hasBun = spawnSync('bun', ['--version'], { windowsHide: true }).status === 0;
 
-test('bun で動かしても、中継は 1 回だけ通る', { skip: hasBun ? false : 'bun が無い' }, () =>
-	// bun は自分でも http_proxy を読む。二重に中継されると、1 行目に中継の番地が入る
-	withRelay(asServer, async (relay) => {
-		const bun = { cmd: 'bun', pre: ['run', CLIENT] };
-		const { code, out } = await runCli(bun, SAY, { http_proxy: relay.url });
-		assert.equal(code, 0, out);
-		assert.deepEqual(firstLines(relay), [`GET ${TARGET}/api/version HTTP/1.1`, `POST ${TARGET}/api/say HTTP/1.1`]);
-		for (const raw of relay.raws) assert.equal(raw.match(/^proxy-authorization:/gim)?.length, 1);
-
-		await withRelay(asServer, async (server) => {
-			relay.raws.length = 0;
-			const direct = await runCli(bun, ['who', '-p', String(server.port)], { http_proxy: relay.url });
-			assert.equal(direct.code, 0, direct.out);
-			assert.equal(relay.raws.length, 0, 'この PC 宛てが、プロキシへ回った');
-		});
-	}));
+for (const flag of ['', '1']) {
+	test(`bun でも、中継は 1 回だけ通り、この PC 宛ては通らない (NODE_USE_ENV_PROXY=${flag || 'なし'})`, { skip: hasBun ? false : 'bun が無い' }, () =>
+		assertOnce({ cmd: 'bun', pre: ['run', CLIENT] }, flag ? { NODE_USE_ENV_PROXY: flag } : {}));
+}

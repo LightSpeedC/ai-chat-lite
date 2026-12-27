@@ -30,6 +30,7 @@ import {
 	RETRY_INTERVAL_SEC,
 	RETRY_TIMES,
 	PROXY_WAIT_SEC,
+	PROXY_READ_SEC,
 	EXIT_UNREACHABLE,
 } from '../../src/client/options.mjs';
 import { DEFAULT_ROOM, MAX_WAIT_SEC, PORT } from '../../src/server/config.mjs';
@@ -74,7 +75,7 @@ const definition = {
 	 *   3 … waiter_pattern を足した (waiters コマンド)
 	 *   4 … commands に offline を足した (サーバーに繋がないコマンドの印)
 	 *   5 … removed_commands を足した (廃止したコマンド stop の案内。i261115-01)
-	 *   6 … proxy_wait_sec を足した (プロキシを通すときの 1 回の poll。i261227-0a)
+	 *   6 … proxy_wait_sec と proxy_read_sec を足した (プロキシを通すときの 1 回の poll と、読みの上限。i261227-0a)
 	 */
 	schema: 6,
 	generated_from: 'src/client/options.mjs',
@@ -87,6 +88,7 @@ const definition = {
 	default_port: PORT,
 	max_wait_sec: MAX_WAIT_SEC,
 	proxy_wait_sec: PROXY_WAIT_SEC,
+	proxy_read_sec: PROXY_READ_SEC,
 	default_wait_sec: DEFAULT_WAIT_SEC,
 	retry_interval_sec: RETRY_INTERVAL_SEC,
 	retry_times: RETRY_TIMES,

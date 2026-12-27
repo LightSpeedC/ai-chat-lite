@@ -87,6 +87,8 @@ pub struct Definition {
 	pub max_wait_sec: i64,
 	/// プロキシを通すときの 1 回の poll の長さ (i261227-0a)
 	pub proxy_wait_sec: i64,
+	/// プロキシを通すときの 1 回の読みの上限 (i261227-0a)
+	pub proxy_read_sec: i64,
 	pub default_wait_sec: i64,
 	pub retry_interval_sec: i64,
 	pub retry_times: Vec<(String, i64)>,
@@ -177,6 +179,7 @@ impl Definition {
 			default_port: take_i64(&root, "default_port")?,
 			max_wait_sec: take_i64(&root, "max_wait_sec")?,
 			proxy_wait_sec: take_i64(&root, "proxy_wait_sec")?,
+			proxy_read_sec: take_i64(&root, "proxy_read_sec")?,
 			default_wait_sec: take_i64(&root, "default_wait_sec")?,
 			retry_interval_sec: take_i64(&root, "retry_interval_sec")?,
 			retry_times,
@@ -279,6 +282,7 @@ mod tests {
 		assert_eq!(def.default_room, "public");
 		assert_eq!(def.max_wait_sec, 240);
 		assert_eq!(def.proxy_wait_sec, 50);
+		assert_eq!(def.proxy_read_sec, 60);
 		assert_eq!(def.default_wait_sec, 12 * 3600);
 		assert_eq!(def.exit_unreachable, 3);
 		assert_eq!(def.retry_interval_sec, 10);

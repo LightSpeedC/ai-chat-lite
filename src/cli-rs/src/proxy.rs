@@ -227,7 +227,8 @@ pub fn parse_url(value: &str) -> Option<Proxy> {
 	let bracketed = place.starts_with('[');
 	if host.is_empty()
 		|| (host.contains(':') && !bracketed)
-		|| host.chars().any(|c| c <= ' ' || c == '\u{7f}' || c == '[' || c == ']')
+		// 引用符は、値を囲んだまま入れた書き誤り。ホストの名前には使えない
+		|| host.chars().any(|c| c <= ' ' || matches!(c, '\u{7f}' | '[' | ']' | '"' | '\''))
 	{
 		return None;
 	}

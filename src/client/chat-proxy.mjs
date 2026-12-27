@@ -144,7 +144,8 @@ export function parseProxyUrl(raw) {
 	const at = authority.lastIndexOf('@');
 	const placeText = authority.slice(at + 1);
 	const place = splitPort(placeText);
-	if (!place || place.name === '' || /[\x00-\x20\x7f[\]]/.test(place.name)) return null;
+	// 引用符は、値を囲んだまま入れた書き誤り。ホストの名前には使えない
+	if (!place || place.name === '' || /[\x00-\x20\x7f[\]"']/.test(place.name)) return null;
 	if (place.name.includes(':') && !placeText.startsWith('[')) return null;
 
 	const auth = basicAuth(at < 0 ? '' : authority.slice(0, at));
@@ -174,9 +175,16 @@ function decodePercent(text) {
 }
 
 /**
+ * サーバーが 503 を返すときの error。src/server/maintenance-handler.mjs と同じ文にする。
+ * ずれると、プロキシを通したときにメンテナンス中と読めなくなる (tests/client-proxy.test.mjs が見る)
+ */
+const MAINTENANCE_ERROR = 'メンテナンス中です';
+
+/**
  * プロキシを通した応答が、サーバーの答えの形をしているか。
  *
  * サーバーの成功は JSON のオブジェクト、失敗は error を文字列で持つオブジェクト。
+ * 503 はメンテナンス中だけなので、文まで同じかを見る。同じ番号をプロキシも返す。
  * 407・502・504 はこのサーバーが返さないので、中身を見ずにプロキシの答えとする。
  *
  * @param {number} status
@@ -185,10 +193,20 @@ function decodePercent(text) {
 export function isServerReply(status, body) {
 	if (status === 407 || status === 502 || status === 504) return false;
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
+	if (status === 503) return body.error === MAINTENANCE_ERROR;
 	return (status >= 200 && status < 300) || typeof body.error === 'string';
 }
 
 /** 2 回送ると、2 件になる要求か。/api/ack は同じ位置を確定するだけなので、何度でもよい */
 export function isOnceOnly(method, path) {
 	return method === 'POST' && path !== '/api/ack';
+}
+
+/**
+ * 届いたか分からないときに、どのコマンドで確かめるか。
+ * 名前の変更と書庫の出し入れは、発言の並びだけでは分からない
+ */
+export function whereToCheck(path) {
+	const wide = ['/api/admin/rename', '/api/admin/archive', '/api/admin/restore'];
+	return wide.includes(path) ? 'recent・who・archives' : 'recent';
 }

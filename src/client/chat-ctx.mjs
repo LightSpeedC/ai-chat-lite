@@ -4,8 +4,8 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { urlToHttpOptions } from 'node:url';
 import { ROOT, PORT, DEFAULT_ROOM } from '../server/config.mjs';
-import { WAIT_UNITS, DEFAULT_WAIT_SEC, ID_WRAP, ID_PATTERN, OPTIONS, REMOVED, REMOVED_COMMANDS, RETRY_INTERVAL_SEC, RETRY_TIMES, EXIT_UNREACHABLE, FLAGS } from './options.mjs';
-import { decideRoute, isOnceOnly, isServerReply } from './chat-proxy.mjs';
+import { WAIT_UNITS, DEFAULT_WAIT_SEC, ID_WRAP, ID_PATTERN, OPTIONS, REMOVED, REMOVED_COMMANDS, RETRY_INTERVAL_SEC, RETRY_TIMES, EXIT_UNREACHABLE, FLAGS, PROXY_READ_SEC } from './options.mjs';
+import { decideRoute, isOnceOnly, isServerReply, whereToCheck } from './chat-proxy.mjs';
 
 /*
  * 共有する引数の解釈・通信・管理者トークン (i261216-01 で chat.mjs から切り出した)。
@@ -408,6 +408,8 @@ export function httpJson(url, init = {}) {
 						host: proxy.host,
 						port: proxy.port,
 						path: `http://${target.host}${target.pathname}${target.search}`,
+						// 受け取るヘッダの上限。Rust 版と同じ長さにする
+						maxHeaderSize: 64 * 1024,
 						// URL に相手の認証 (user:pass@)があれば、直接繋ぐときと同じに付ける
 						auth: urlToHttpOptions(target).auth,
 						headers: {
@@ -497,31 +499,37 @@ function routeNote() {
  * fromProxy は、プロキシ自身の答えか。true なら、本文は画面に出さない
  * (プロキシの名前などが入っていることがある)。見分けるのはここだけにする。
  *
+ * プロキシを通すときは、長さを渡さなくても読みに上限を付ける。間の接続が黙って
+ * 切れると、答えも失敗も来ないまま止まるため。
+ *
  * @param {string} path
  * @param {{method?: string, headers?: Record<string, string>, body?: string, timeoutMs?: number}} [init]
  */
 export async function exchange(path, init = {}) {
 	const { proxy } = requireRoute();
-	const res = await httpJson(requireBase() + path, { ...init, proxy });
+	const limit = proxy ? { timeoutMs: PROXY_READ_SEC * 1000 } : {};
+	const res = await httpJson(requireBase() + path, { ...limit, ...init, proxy });
 	return { ...res, fromProxy: proxy !== null && !isServerReply(res.status, res.parsed) };
 }
 
 /** 送ったが届いたか分からないとき。送り直すと同じ発言が 2 件になるので、ここで止まる */
-function stopUnsure(status) {
-	if (status === null) console.error('プロキシとの接続が、応答の前に切れました。届いたか分かりません。');
-	else console.error(`プロキシが応答を待ちきれませんでした (${status})。届いたか分かりません。`);
-	console.error('  送り直す前に、recent で確かめてください');
+function stopUnsure(status, check) {
+	if (status === null) console.error('プロキシから、応答を受け取れませんでした。届いたか分かりません。');
+	else console.error(`プロキシが、サーバーの応答を受け取れませんでした (${status})。届いたか分かりません。`);
+	console.error(`  送り直す前に、${check} で確かめてください`);
 	process.exit(1);
 }
 
-/** プロキシが断ったとき。番号だけを出し、本文は出さない */
-function stopByProxy(status) {
+/** プロキシが断ったとき。番号だけを出し、本文は出さない。check は、送る要求のときだけ渡す */
+function stopByProxy(status, check) {
+	// 407 は、プロキシが受け取る前に断っている。届いていないので、確かめる先は要らない
 	if (status === 407) {
 		console.error('プロキシが認証を求めています (407)。張り直しても直りません。');
 		console.error('  環境変数 http_proxy の「ユーザ:パスワード@」を確かめてください');
 	} else {
 		console.error(`プロキシが応答しました (${status})。サーバーの応答ではないので、止まります。`);
 		console.error('  環境変数 http_proxy と no_proxy を確かめてください');
+		if (check) console.error(`  届いたか分かりません。送り直す前に、${check} で確かめてください`);
 	}
 	process.exit(1);
 }
@@ -538,7 +546,8 @@ export async function call(path, init) {
 	if (ACCESS_TOKEN) headers['X-AiChat-Access-Token'] = ACCESS_TOKEN;
 
 	const note = routeNote();
-	const onceOnly = isOnceOnly(init?.method, path);
+	// 送り直せない要求なら、届いたかを確かめる先
+	const check = isOnceOnly(init?.method, path) ? whereToCheck(path) : null;
 	let announced = false;
 	let lastReason = '';
 
@@ -549,7 +558,7 @@ export async function call(path, init) {
 		try {
 			res = await exchange(path, { ...init, headers });
 		} catch (err) {
-			if (isProxied() && err?.sent && onceOnly) stopUnsure(null);
+			if (isProxied() && err?.sent && check) stopUnsure(null, check);
 
 			// node:http は err.code、fetch は err.cause.code に入れる。移したので両方を見る。
 			// message にはプロキシの名前が入ることがあるので、通すときは使わない
@@ -564,8 +573,9 @@ export async function call(path, init) {
 		}
 
 		if (res.fromProxy) {
-			if (res.status === 504 && onceOnly) stopUnsure(504);
-			if (![502, 503, 504].includes(res.status)) stopByProxy(res.status);
+			// 502 は、送った後に相手が切れたときにも返る。503 は、渡す前に断ったとき
+			if ([502, 504].includes(res.status) && check) stopUnsure(res.status, check);
+			if (![502, 503, 504].includes(res.status)) stopByProxy(res.status, check);
 			lastReason = `プロキシが相手に繋げません (${res.status})`;
 			if (!announced && retryTimes > 0) {
 				console.error(`${lastReason}: ${base}`);

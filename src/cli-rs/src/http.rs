@@ -145,7 +145,8 @@ fn decode_chunked(body: &[u8]) -> Result<Vec<u8>, String> {
 		if size == 0 {
 			return Ok(out);
 		}
-		if at + size > body.len() {
+		// 足すと桁があふれる長さ (ffffffffffffffff など)が来ても落ちないように、引いて比べる
+		if size > body.len() - at {
 			return Err("分割の本文が途中で切れています".to_string());
 		}
 		out.extend_from_slice(&body[at..at + size]);
@@ -206,6 +207,9 @@ fn read_to_close(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
 	Ok(raw)
 }
 
+/// 受け取るヘッダの上限。終わりの空行を送ってこない相手で、いつまでも溜めないため
+const MAX_HEAD: usize = 64 * 1024;
+
 /// 応答の終わりまで読む。プロキシを通すときに使う。
 ///
 /// プロキシには、`Connection: close` を送っても閉じないものがある。閉じるのを待つと、
@@ -213,8 +217,18 @@ fn read_to_close(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
 fn read_to_complete(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
 	let mut raw = Vec::new();
 	let mut buf = [0u8; 16 * 1024];
-	while !is_complete(&raw) {
-		let n = stream.read(&mut buf)?;
+	loop {
+		skip_interim(&mut raw);
+		if is_complete(&raw) {
+			break;
+		}
+		if find_subslice(&raw, b"\r\n\r\n").unwrap_or(raw.len()) > MAX_HEAD {
+			return Err(std::io::ErrorKind::InvalidData.into());
+		}
+		let n = match stream.read(&mut buf) {
+			Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+			other => other?,
+		};
 		if n == 0 {
 			// 長さも分割も書かれていなければ、閉じた所が終わり
 			if ends_by_close(&raw) {
@@ -225,6 +239,14 @@ fn read_to_complete(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
 		raw.extend_from_slice(&buf[..n]);
 	}
 	Ok(raw)
+}
+
+/// 頭にある途中経過の応答 (100 Continue など)を取り除く。本当の応答は、その後ろに来る
+fn skip_interim(raw: &mut Vec<u8>) {
+	while let Ok((100..=199, _, rest)) = split_head(raw) {
+		let head = raw.len() - rest.len();
+		raw.drain(..head);
+	}
 }
 
 /// 応答の終わりまで届いたか。閉じるまで分からない応答は `false`
@@ -317,6 +339,70 @@ mod tests {
 		let mut r = req("GET", "/api/who", None);
 		r.via = Some(&p);
 		assert!(!build_request(&r).to_ascii_lowercase().contains("authorization"));
+	}
+
+	/// 決めた区切りで少しずつ返す相手。None は割り込み (Interrupted)
+	struct Pieces(Vec<Option<Vec<u8>>>);
+
+	impl Read for Pieces {
+		fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+			if self.0.is_empty() {
+				return Ok(0);
+			}
+			match self.0.remove(0) {
+				Some(bytes) => {
+					let n = bytes.len().min(buf.len());
+					buf[..n].copy_from_slice(&bytes[..n]);
+					if n < bytes.len() {
+						self.0.insert(0, Some(bytes[n..].to_vec()));
+					}
+					Ok(n)
+				}
+				None => Err(std::io::ErrorKind::Interrupted.into()),
+			}
+		}
+	}
+
+	#[test]
+	fn 割り込みが入っても読み続ける() {
+		let part = |t: &str| Some(t.as_bytes().to_vec());
+		let mut from = Pieces(vec![None, part("HTTP/1.1 200 OK\r\nContent-Le"), None, part("ngth: 2\r\n\r\n{"), None, part("}")]);
+		let raw = read_to_complete(&mut from).expect("割り込みで失敗した");
+		assert_eq!(parse_response(&raw).unwrap().body, "{}");
+	}
+
+	#[test]
+	fn 途中経過の応答を読み飛ばす() {
+		let last = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+		// 1 度に届いても、別々に届いても、同じ
+		let whole = format!("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\n{}", last);
+		let split = vec![Some(b"HTTP/1.1 100 Continue\r\n\r\n".to_vec()), Some(last.as_bytes().to_vec())];
+		for from in [vec![Some(whole.into_bytes())], split] {
+			assert_eq!(read_to_complete(&mut Pieces(from)).unwrap(), last.as_bytes());
+		}
+	}
+
+	#[test]
+	fn 終わらないヘッダは64KBで打ち切る() {
+		let endless = vec![Some(vec![b'a'; 1000]); 1000];
+		let mut from = Pieces(endless);
+		assert!(read_to_complete(&mut from).is_err());
+		assert!(from.0.len() > 900, "64 KB を越えて読んでいる: 残り {}", from.0.len());
+		// 長い本文は打ち切らない
+		let body = "x".repeat(200_000);
+		let long = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}", body.len(), body);
+		assert_eq!(read_to_complete(&mut Pieces(vec![Some(long.clone().into_bytes())])).unwrap().len(), long.len());
+	}
+
+	#[test]
+	fn 分割の長さが大きすぎても落ちずに理由を返す() {
+		for size in ["ffffffffffffffff", "fffffffffffffffe", "7fffffffffffffff"] {
+			let raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{}\r\n{{}}\r\n0\r\n\r\n", size);
+			assert!(parse_response(raw.as_bytes()).is_err(), "{}", size);
+			assert!(!is_complete(raw.as_bytes()), "{}", size);
+		}
+		// 最後の塊の後ろの改行が欠けていても、落ちない
+		assert!(parse_response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}").is_err());
 	}
 
 	#[test]

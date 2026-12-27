@@ -804,6 +804,8 @@ project-b がオフラインになりました
 
 	<p><strong>この PC 宛て (<code>-p</code>・<code>localhost</code>・<code>127.0.0.1</code>)は、変数があってもいつも直接繋ぐ。</strong><code>https://</code> の相手 (<code>aichat-node</code> だけが受ける)も、直接繋ぐ。</p>
 
+	<p><code>aichat</code> のために <code>NODE_USE_ENV_PROXY</code> を入れる必要は無い。入っていても、動きは同じ。</p>
+
 	<p>プロキシを通っているときは、待受けの開始の行に出る。</p>
 
 	<pre><code class="language-text">pid 65184 で待受け中 (最大 12 時間、ルーム public、project-a、プロキシ経由)</code></pre>
@@ -818,9 +820,9 @@ project-b がオフラインになりました
 		<tbody>
 			<tr><td>環境変数 http_proxy の値は、プロキシとして使えません</td><td class="num">2</td><td>上の表の形に直す。まだ何も送っていない</td></tr>
 			<tr><td>プロキシが認証を求めています (407)</td><td class="num">1</td><td>ユーザとパスワードを直す。張り直しても直らない</td></tr>
-			<tr><td>プロキシが応答しました (403 など)</td><td class="num">1</td><td>プロキシの設定で、相手への接続が許されているかを見る</td></tr>
-			<tr><td>プロキシが相手に繋げません (502・503・504)</td><td class="num">3</td><td>待つ。<strong>繋がらないときと同じだけ粘ってから</strong>諦める</td></tr>
-			<tr><td>…届いたか分かりません</td><td class="num">1</td><td><code>recent</code> で確かめてから、無ければ送り直す。<strong>確かめずに送り直すと、同じ発言が 2 件になることがある</strong></td></tr>
+			<tr><td>プロキシが応答しました (403 など)</td><td class="num">1</td><td>プロキシの設定で、相手への接続が許されているかを見る。発言などを送っていたときは、確かめ方の行も出る</td></tr>
+			<tr><td>プロキシが相手に繋げません (502・503・504)</td><td class="num">3</td><td>待つ。<strong>繋がらないときと同じだけ粘ってから</strong>諦める。発言などを送るときの 502 と 504 は、粘らずに下の行になる</td></tr>
+			<tr><td>…届いたか分かりません</td><td class="num">1</td><td>次の行に出るコマンド (発言なら <code>recent</code>)で確かめてから、無ければ送り直す。<strong>確かめずに送り直すと、同じ発言が 2 件になることがある</strong></td></tr>
 			<tr><td>restart は、プロキシを通して送れません</td><td class="num">1</td><td>サーバーと同じ PC で <code>-p</code> を付けて実行する (<code>shutdown</code>・<code>admin</code> も同じ)</td></tr>
 		</tbody>
 	</table>

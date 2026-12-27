@@ -168,6 +168,7 @@ fn run() -> i32 {
 		admin_token: None,
 		retry_times: def.retry_times(command),
 		retry_interval_sec: def.retry_interval_sec,
+		proxy_read_sec: def.proxy_read_sec,
 	};
 
 	/*
@@ -457,22 +458,25 @@ fn run() -> i32 {
 			}
 			1
 		}
-		Err(client::CallError::Proxy { status: 407 }) => {
+		Err(client::CallError::Proxy { status: 407, .. }) => {
 			eprintln!("プロキシが認証を求めています (407)。張り直しても直りません。");
 			eprintln!("  環境変数 http_proxy の「ユーザ:パスワード@」を確かめてください");
 			1
 		}
-		Err(client::CallError::Proxy { status }) => {
+		Err(client::CallError::Proxy { status, check }) => {
 			eprintln!("プロキシが応答しました ({})。サーバーの応答ではないので、止まります。", status);
 			eprintln!("  環境変数 http_proxy と no_proxy を確かめてください");
+			if let Some(check) = check {
+				eprintln!("  届いたか分かりません。送り直す前に、{} で確かめてください", check);
+			}
 			1
 		}
-		Err(client::CallError::Unsure { status }) => {
+		Err(client::CallError::Unsure { status, check }) => {
 			match status {
-				Some(status) => eprintln!("プロキシが応答を待ちきれませんでした ({})。届いたか分かりません。", status),
-				None => eprintln!("プロキシとの接続が、応答の前に切れました。届いたか分かりません。"),
+				Some(status) => eprintln!("プロキシが、サーバーの応答を受け取れませんでした ({})。届いたか分かりません。", status),
+				None => eprintln!("プロキシから、応答を受け取れませんでした。届いたか分かりません。"),
 			}
-			eprintln!("  送り直す前に、recent で確かめてください");
+			eprintln!("  送り直す前に、{} で確かめてください", check);
 			1
 		}
 		Err(client::CallError::Unreachable { reason }) => {
@@ -541,6 +545,7 @@ fn admin_client(cli: &client::Client, a: &Args) -> Result<client::Client, i32> {
 			admin_token: Some(token),
 			retry_times: cli.retry_times,
 			retry_interval_sec: cli.retry_interval_sec,
+			proxy_read_sec: cli.proxy_read_sec,
 		}),
 		None => {
 			eprintln!("管理者トークンが見つかりません。送らずに終わります。");

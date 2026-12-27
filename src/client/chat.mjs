@@ -3,7 +3,7 @@ import { writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
 import { ROOT, MAX_WAIT_SEC, IS_TEST } from '../server/config.mjs';
 import { nowJst, jstBefore } from '../server/time.mjs';
 import { resolveDateTimeArg } from './since-parse.mjs';
-import { ID_WRAP, COMMANDS, ADMIN_COMMANDS, PROXY_WAIT_SEC } from './options.mjs';
+import { ID_WRAP, COMMANDS, ADMIN_COMMANDS, PROXY_WAIT_SEC, PROXY_READ_SEC } from './options.mjs';
 import { describePositions, describeRooms } from './positions.mjs';
 import {
 	command, option, hasFlag, requireConnectorId, requireBase, resolveWaitSec, describeWait,
@@ -312,7 +312,7 @@ async function cmdWait() {
 		last = await call(
 			`/api/poll?connector_id=${encodeURIComponent(CONNECTOR_ID)}&room_id=${encodeURIComponent(ROOM)}&wait=${wait}${excludeParam}`,
 			// 答えないまま繋ぎ続けるプロキシがあっても、戻れるようにする (Rust 版と同じ長さ)
-			isProxied() ? { timeoutMs: (wait + 60) * 1000 } : undefined
+			isProxied() ? { timeoutMs: (wait + PROXY_READ_SEC) * 1000 } : undefined
 		);
 		waited += wait;
 
