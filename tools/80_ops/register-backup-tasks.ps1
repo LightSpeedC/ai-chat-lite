@@ -50,6 +50,14 @@ if (-not $TaskFolder.StartsWith('\')) { $TaskFolder = '\' + $TaskFolder }
 if (-not $TaskFolder.EndsWith('\'))   { $TaskFolder = $TaskFolder + '\' }
 
 $script = Join-Path $PSScriptRoot 'backup.ps1'
+
+# 窓を出さずに起動する。powershell.exe を直接起動すると、毎時 0 分に窓が開く
+$launcher = Join-Path $PSScriptRoot 'run-hidden.vbs'
+foreach ($path in @($script, $launcher)) {
+	if (-not $Unregister -and -not (Test-Path -LiteralPath $path)) {
+		throw "タスクから起動するファイルがありません: $path"
+	}
+}
 $prefix = 'ai-chat-lite バックアップ'
 
 <#
@@ -157,7 +165,7 @@ $monthlyXml = @'
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>powershell.exe</Command>
+      <Command>wscript.exe</Command>
       <Arguments>__ARGS__</Arguments>
     </Exec>
   </Actions>
@@ -165,7 +173,7 @@ $monthlyXml = @'
 '@
 
 foreach ($p in $plans) {
-	$argLine = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Kind {1}' -f $script, $p.Kind
+	$argLine = '//B //Nologo "{0}" "{1}" -Kind {2}' -f $launcher, $script, $p.Kind
 	$desc    = 'ai-chat-lite の DB を _backup\{0} へ保存する ({1})' -f $p.Kind, $p.Desc
 
 	if (Get-ScheduledTask -TaskName $p.Name -TaskPath $TaskFolder -ErrorAction SilentlyContinue) {
@@ -190,7 +198,7 @@ foreach ($p in $plans) {
 			-Xml $xml `
 			-ErrorAction Stop | Out-Null
 	} else {
-		$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argLine
+		$action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument $argLine
 
 		$trigger = switch ($p.Kind) {
 			'hourly' {

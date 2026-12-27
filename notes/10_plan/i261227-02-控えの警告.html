@@ -1,0 +1,623 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="format-detection" content="telephone=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>計画: 控えが止まったら警告する (i261227-02)</title>
+<style>
+@charset "UTF-8";
+
+:root {
+	--navy1: #12224d;
+	--navy2: #2f5fbf;
+	--ink: #1c2330;
+	--ink-soft: #4a5568;
+	--line: #d9dfe8;
+	--code-bg: #f4f6fa;
+	--link: #1a4fa0;
+
+	--accent: #12224d;
+	--accent2: #2f5fbf;
+	--soft: #f2f5fb;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: #fdfdfe;
+	color: var(--ink, #1c2330);
+	font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+	font-size: 15.5px;
+	line-height: 1.85;
+}
+
+a {
+	color: var(--link, #1a4fa0);
+}
+
+.titlebar {
+	background: linear-gradient(135deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	padding: 34px 30px 30px;
+}
+
+.titlebar .inner {
+	max-width: 1600px;
+	margin: 0 auto;
+}
+
+.titlebar h1 {
+	font-size: 1.85em;
+	margin: 0 0 8px;
+	color: #fff;
+}
+
+.titlebar .lead {
+	margin: 0;
+	color: #d7e2f7;
+	font-size: 0.95em;
+}
+
+.titlebar .date {
+	margin: 10px 0 0;
+	color: #b9caea;
+	font-size: 0.88em;
+}
+
+.titlebar a {
+	color: #cfe0ff;
+}
+
+.wrap {
+	max-width: 1600px;
+	margin: 0 auto;
+	padding: 0 30px;
+}
+
+section {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff 62%);
+	border: 1px solid var(--line, #d9dfe8);
+	border-radius: 10px;
+	padding: 4px 26px 26px;
+	margin: 34px 0;
+}
+
+section h1 {
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	font-size: 1.4em;
+	padding: 14px 20px;
+	margin: 26px 0 20px;
+	border-radius: 8px;
+	box-shadow: 0 3px 10px rgba(20, 34, 70, 0.22);
+}
+
+section h1 code {
+	background: rgba(255, 255, 255, 0.16);
+	color: #fff;
+	border: none;
+}
+
+h2 {
+	background: linear-gradient(90deg, var(--soft, #f2f5fb), #fff);
+	color: var(--accent, #12224d);
+	font-size: 1.16em;
+	padding: 6px 12px;
+	margin: 30px 0 12px;
+	border-left: 6px solid var(--accent, #12224d);
+	border-radius: 0 6px 6px 0;
+}
+
+h3 {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	font-size: 1.02em;
+	display: inline-block;
+	padding-bottom: 3px;
+	margin: 20px 0 8px;
+	border-bottom: 2px dotted var(--accent2, #2f5fbf);
+}
+
+.tablewrap {
+	overflow-x: auto;
+	margin: 14px 0;
+}
+
+table {
+	border-collapse: collapse;
+	width: 100%;
+	background: #fff;
+	color: var(--ink, #1c2330);
+	border-radius: 8px;
+	overflow: hidden;
+	box-shadow: 0 1px 5px rgba(20, 34, 70, 0.10);
+}
+
+th {
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	text-align: left;
+	padding: 9px 12px;
+	font-weight: 700;
+	white-space: nowrap;
+}
+
+td {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	padding: 9px 12px;
+	border-top: 1px solid var(--line, #d9dfe8);
+	vertical-align: top;
+}
+
+tr:nth-child(even) td {
+	background: #fafbfe;
+	color: var(--ink, #1c2330);
+}
+
+td.nowrap, th.nowrap {
+	white-space: nowrap;
+}
+
+code {
+	background: var(--code-bg, #f4f6fa);
+	color: #17335f;
+	border: 1px solid var(--line, #d9dfe8);
+	border-radius: 4px;
+	padding: 1px 5px;
+	font-family: "Consolas", "Cascadia Mono", monospace;
+	font-size: 0.92em;
+}
+
+pre {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff);
+	color: var(--ink, #1c2330);
+	border: 1px solid var(--line, #d9dfe8);
+	border-left: 5px solid var(--accent2, #2f5fbf);
+	border-radius: 0 8px 8px 0;
+	padding: 13px 16px;
+	overflow-x: auto;
+	line-height: 1.65;
+}
+
+pre code {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	border: none;
+	padding: 0;
+	font-size: 0.92em;
+}
+
+.callout {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff);
+	color: var(--ink, #1c2330);
+	border: 1px solid var(--line, #d9dfe8);
+	border-left: 6px solid var(--accent, #12224d);
+	border-radius: 0 8px 8px 0;
+	padding: 12px 18px;
+	margin: 16px 0;
+}
+
+.callout strong {
+	color: var(--accent, #12224d);
+	background: transparent;
+}
+
+.callout p {
+	margin: 6px 0;
+}
+
+.toc ol {
+	list-style: none;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 0;
+	margin: 12px 0 4px;
+}
+
+.toc ol li {
+	counter-increment: tocnum;
+	margin: 0;
+}
+
+.toc ol a {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: normal;
+	width: 310px;
+	max-width: 100%;
+	padding: 7px 13px;
+	border-radius: 8px;
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	font-weight: 700;
+	text-decoration: none;
+	line-height: 1.45;
+}
+
+.toc ol a::before {
+	content: counter(tocnum) ". ";
+	font-weight: 700;
+}
+
+.backlink {
+	margin: 18px 0 0;
+}
+
+a.homelink {
+	display: inline-block;
+	padding: 4px 14px;
+	margin: 0 8px 6px 0;
+	border-radius: 6px;
+	border: 1px solid rgba(255, 255, 255, 0.35);
+	background: linear-gradient(100deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	line-height: 1;
+	text-decoration: none;
+}
+
+a.homelink svg {
+	width: 16px;
+	height: 16px;
+	vertical-align: -3px;
+}
+
+footer {
+	background: linear-gradient(135deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	padding: 18px 30px 0;
+	margin-top: 40px;
+}
+
+footer .inner {
+	max-width: 1600px;
+	margin: 0 auto;
+	padding-bottom: 18px;
+}
+
+footer a {
+	color: #cfe0ff;
+}
+</style>
+<style>
+/* 8章構成: 280°から 0°まで等分に減算 */
+.ch01 { --accent: hsl(280, 78%, 25%); --accent2: hsl(280, 58%, 55%); --soft: hsl(280, 28%, 95%); }
+.ch02 { --accent: hsl(240, 78%, 25%); --accent2: hsl(240, 58%, 55%); --soft: hsl(240, 28%, 95%); }
+.ch03 { --accent: hsl(200, 78%, 25%); --accent2: hsl(200, 58%, 55%); --soft: hsl(200, 28%, 95%); }
+.ch04 { --accent: hsl(160, 78%, 25%); --accent2: hsl(160, 58%, 55%); --soft: hsl(160, 28%, 95%); }
+.ch05 { --accent: hsl(120, 78%, 25%); --accent2: hsl(120, 58%, 55%); --soft: hsl(120, 28%, 95%); }
+.ch06 { --accent: hsl(80, 78%, 25%); --accent2: hsl(80, 58%, 55%); --soft: hsl(80, 28%, 95%); }
+.ch07 { --accent: hsl(40, 78%, 25%); --accent2: hsl(40, 58%, 55%); --soft: hsl(40, 28%, 95%); }
+.ch08 { --accent: hsl(0, 78%, 25%); --accent2: hsl(0, 58%, 55%); --soft: hsl(0, 28%, 95%); }
+.toc ol { counter-reset: tocnum; }
+</style>
+</head>
+
+<body>
+
+<div class="titlebar">
+	<div class="inner">
+		<h1>計画: 控えが止まったら警告する (i261227-02)</h1>
+		<p class="lead">本番の DB の控えが増えなくなったら、サーバがログ・画面・public で知らせる</p>
+		<p class="date">📅 作成: 2026-12-27 / 更新: 2026-12-27</p>
+	</div>
+</div>
+
+<div class="wrap">
+
+<p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
+
+<p>課題 i261227-02 の決定 76-B の計画である。対象は <code>src/server/</code> と <code>src/web/</code>。読むのは <code>_backup/</code> のファイル名、書くのはログ・画面・<code>public</code> の発言。DB の形・CLI・控えのタスクは変えない。</p>
+<p><strong>計画の段階で、実装の承認はまだ無い。</strong>決めること 2 つ (80・81) も答え待ちである。</p>
+<p>「推測」「確かめていない」と書いたもの以外は、2026-12-27 にコードを読むか測って確かめた。行番号も、その日の develop のもの。</p>
+
+<section class="toc md-skip">
+	<h2>目次</h2>
+	<ol>
+		<li class="ch01"><a href="#ch01">結論</a></li>
+		<li class="ch02"><a href="#ch02">決めること</a></li>
+		<li class="ch03"><a href="#ch03">ユーザがいると分かる手がかり</a></li>
+		<li class="ch04"><a href="#ch04">「古い」の決め方</a></li>
+		<li class="ch05"><a href="#ch05">出し方</a></li>
+		<li class="ch06"><a href="#ch06">見張る条件と作り</a></li>
+		<li class="ch07"><a href="#ch07">試験</a></li>
+		<li class="ch08"><a href="#ch08">反映の順と、確かめていないこと</a></li>
+	</ol>
+</section>
+
+<section class="ch01" id="ch01">
+	<h1>結論</h1>
+	<ul>
+		<li>サーバの中に見張り (<code>src/server/backup-watch.mjs</code>、新規) を 1 つ置く。5 分ごとに <code>_backup/</code> のファイル名を見る。</li>
+		<li>最新の控えが 3 時間より古く、かつサーバが 90 分以上続けて動いていたら「古い」とする。最新が 24 時間より古いときは、30 分以上でよい。</li>
+		<li>「古い」の間、画面の上に帯を出す。ログは、変わったときと、1 日 1 回だけ書く。</li>
+		<li><code>public</code> へは 1 日 1 回。人間が画面から発言したか、画面を開いたときに出す。その日に手がかりが無く、24 時間より古ければ、18:00 以降に出す。</li>
+		<li>その日に出したかは、<code>public</code> の発言そのものを引いて確かめる。DB の版は上げない。</li>
+		<li>本番のサービスとして動いているときだけ見張る。</li>
+	</ul>
+	<p>反映は、サーバの再起動だけで済む。</p>
+</section>
+
+<section class="ch02" id="ch02">
+	<h1>決めること</h1>
+	<p>80 と 81 が答え待ちである。以下の章は、どちらも A の場合で書く。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>番号</th><th>問い</th><th>A (推奨)</th><th>B</th><th>C</th></tr></thead>
+		<tbody>
+			<tr><td class="nowrap">80</td><td><code>public</code> へいつ出すか</td><td>人間が画面で発言したか、画面を開いたとき。手がかりが無く、24 時間より古ければ 18:00 以降。今ある情報だけで分かり、席を外している間を避けられる</td><td>A に加え、画面が「見ている・触った」をサーバへ知らせる。開いたままでも分かるが、口を 1 つ足す。画面を使わない日には効かない</td><td>毎日 18:00。簡単だが、いない日にも同じ時刻に出る</td></tr>
+			<tr><td class="nowrap">81</td><td>毎日・毎週・毎月の控えも別々に見るか</td><td>見る。毎日は 3 日、毎週は 10 日、毎月は 35 日。ログと画面だけに出す。タスクは 4 つ別々なので、毎時だけ動いて、ほかが止まることがある。そのとき戻せるのは 8 時間前までになる</td><td>最新の 1 本だけを見る。簡単だが、毎日・毎週・毎月だけが止まっても気づかない</td><td>—</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>81-A の補足: 2026-12-27 の時点の最新は、毎週が 11/02、毎月が 11/01 である。12/28 の毎週・01/01 の毎月の控えができる前に反映すると、その警告がすぐ出る (事実どおり)。</p>
+	<h2>決めたこと</h2>
+	<ul>
+		<li><strong>76-B</strong>: サーバが最新の控えの日時を見て、古ければログと画面で警告し、<code>public</code> にも出す。<code>public</code> へは 1 日 1 回くらい、ユーザがいそうなときに出す。</li>
+		<li><strong>79-A</strong>: 最新の控えが 3 時間増えなければ「古い」とする。毎時の控えを 2 回続けて逃した長さで、1 回の失敗では騒がず、その日のうちに気づける。選ばなかった案は、6 時間 (午後に止まると、その日は気づかないことがある) と 24 時間 (気づくのが翌日になる)。</li>
+		<li><strong><code>public</code> の知らせの種類は、案内 (<code>notice</code>) にする</strong> (理由は 5 章)。</li>
+	</ul>
+</section>
+
+<section class="ch03" id="ch03">
+	<h1>ユーザがいると分かる手がかり</h1>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>手がかり</th><th>確かさ</th><th>分かること・分からないこと</th><th>根拠</th></tr></thead>
+		<tbody>
+			<tr><td>人間の ID からの発言</td><td>高</td><td>打った瞬間にいる。区分は発言に付かず、<code>connectors</code> の <code>connector_role</code> を引く</td><td><code>server.mjs</code> 151〜163、<code>store.mjs</code> 445</td></tr>
+			<tr><td>画面からの参加 (<code>human</code> の <code>join</code>)</td><td>中〜高</td><td>画面を開いた・ルームか ID を変えたときに届く。サーバの版が変わったときの自動の読み直しでも届く</td><td><code>chat.js</code> 520〜524・363</td></tr>
+			<tr><td>画面の接続 (SSE) がある</td><td>低</td><td>画面が開いていることだけ。席にいるかは分からない</td><td><code>server.mjs</code> 614〜648</td></tr>
+			<tr><td>SSE の繋ぎ直し</td><td>低</td><td>自動で起きる</td><td><code>chat.js</code> 392〜395</td></tr>
+			<tr><td><code>last_active_at</code></td><td>低</td><td>接続の開始・終了でも進む。画面を開いたままだと、開いた時刻で止まる</td><td><code>store.mjs</code> 146〜155・368〜381</td></tr>
+			<tr><td>AI の発言・待受け</td><td>低</td><td>無人の cron でも起きる (cron の分は推測)</td><td><code>server.mjs</code> 201〜241</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<ul>
+		<li>画面はいつも <code>human</code> で参加する (<code>chat.js</code> 523) ので、人間の発言と AI の発言は区分で見分けられる。例外は、一度 <code>human</code> で参加した ID を AI が使い回したとき (<code>store.mjs</code> 139〜145)。実際に使い回されているかは見ていない。</li>
+		<li>画面は、表示や操作を知らせていない。接続があるだけでは「いる」と数えない。</li>
+	</ul>
+	<h2>使う手がかり</h2>
+	<p>人間の発言と、<code>human</code> の <code>join</code> の 2 つ。どちらも 30 分間は有効とする (「古い」と決まる直前に来た人を逃さないため)。サーバの起動から 2 分以内の <code>join</code> は、自動の読み直しの見込みが高いので数えない。</p>
+	<h2>手がかりが無い日</h2>
+	<ul>
+		<li>18:00 以降で、最新の控えが 24 時間より古ければ、手がかりを待たずに出す。18:00 を過ぎてから条件がそろったときは、その時点で出す。</li>
+		<li><strong>出さずに日が終わる場合が 2 つ残る。</strong>止まった初日で、24 時間たっておらず、手がかりも無い日。18:00 以降にサーバが動いていない日。どちらも翌日に出る。画面の帯とログは、初日から出る。</li>
+	</ul>
+</section>
+
+<section class="ch04" id="ch04">
+	<h1>「古い」の決め方</h1>
+	<h2>見るもの</h2>
+	<ul>
+		<li><code>_backup/</code> の <code>hourly</code>・<code>daily</code>・<code>weekly</code>・<code>monthly</code> にある控え。既にある <code>listAllBackups()</code> (<code>backup.mjs</code> 278〜288) を使う。26 本を 36 ms で読めた。</li>
+		<li>日時は<strong>ファイル名</strong>から読む。更新日時は使わない (<code>backup.mjs</code> 243〜245)。名前が 11:22 で、更新日時が 21:17 の控えが実際にある。</li>
+		<li>大きさが 0 のものと、10 分より先の日時の名前は数えず、ログに書く。</li>
+	</ul>
+	<h2>時間</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>条件</th><th>「古い」とするまで</th></tr></thead>
+		<tbody>
+			<tr><td>最新が 3 時間より古い</td><td>サーバが 90 分以上続けて動いている</td></tr>
+			<tr><td>最新が 24 時間より古い</td><td>サーバが 30 分以上続けて動いている</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>90 分は、次の正時まで最大 60 分、取り戻しの遅れ 10 分、メンテナンスの印を待つ最大 5 分 (<code>backup.mjs</code> 119〜120) の合計 75 分に、余裕を足したもの。</p>
+	<p>時刻を逃したタスクは、既定で 10 分遅れて始まる (<a href="https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-startwhenavailable">StartWhenAvailable</a>)。今の 4 つのタスクに効くかは確かめていない。効かなくても、90 分の中に次の正時が入る。</p>
+	<p><strong>続けて動いている時間</strong>は、見張りの前の回から 10 分より空いたら、休止していたとみなして 0 から数え直す。起動したときも 0 から数える。</p>
+	<h2>場面ごとの動き</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>場面</th><th>動き</th></tr></thead>
+		<tbody>
+			<tr><td>夜に電源を切り、朝に起動した・休止から戻った</td><td>90 分 (24 時間より古ければ 30 分) たつまで判定しない。その間に控えが取れれば何も出ない</td></tr>
+			<tr><td>ログオフしたまま、PC は動いている</td><td>3 時間で画面とログに出る。<code>public</code> は手がかりを待つ。出す直前に <code>_backup/</code> を見直す</td></tr>
+			<tr><td>ずっとログオフのまま</td><td>24 時間を過ぎた後の 18:00 から、1 日 1 回 <code>public</code> に出る</td></tr>
+			<tr><td>メンテナンスの印の消し忘れ</td><td>印がある間は控えが取れない (<code>backup.mjs</code> 198〜200)。サーバが動いたままなら警告する</td></tr>
+			<tr><td>控えが 1 本も無い・<code>_backup/</code> が無い</td><td>90 分後に「控えが 1 本もありません」と出す。24 時間より古いのと同じ扱い</td></tr>
+			<tr><td><code>_backup/</code> を読めない (権限など)</td><td>「無い」と混ぜない。90 分続いたら「置き場を読めません」と出す</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<h2>数える控えと、数えない控え</h2>
+	<ul>
+		<li><code>backup.ps1</code> を手で流した分は数える。定期の分と見分けられない (<code>backup.ps1</code> 44・145)。手で取った後の 3 時間は、止まっていても気づかない。</li>
+		<li><code>snapshot.mjs</code> の分 (<code>_backup/</code> 直下)・<code>special/</code>・<code>_data/pre-ver-*</code> は数えない。<code>listAllBackups()</code> は 4 つのフォルダしか見ないので、そのままで外れる。</li>
+	</ul>
+	<h2>残る誤りと、分からないこと</h2>
+	<ul>
+		<li>24 時間以上切っていた PC を 18:00 以降に起動し、30 分以上たってからログオンすると、控えが取れる前に <code>public</code> へ 1 回出る。</li>
+		<li>控えの中身が正しいかは分からない。<code>AICHAT_DATA</code> が残ったまま <code>backup.ps1</code> を流すと、試験の DB が本番の <code>_backup/</code> に入り、「新しい」と見える (i261227-05)。</li>
+		<li>サーバは、誰かがログオンしているかを知らない。調べる処理は足さず、文面で案内する。</li>
+	</ul>
+</section>
+
+<section class="ch05" id="ch05">
+	<h1>出し方</h1>
+	<h2>画面</h2>
+	<ul>
+		<li>タイトルバーのすぐ下に、専用の帯を 1 本足す。どのルームでも出す。控えが戻るまで消さず、閉じるボタンも置かない。</li>
+		<li>今ある帯 (<code>#banner</code>) は使わない。1 つを使い回していて、SSE が繋がると消える (<code>chat.js</code> 335〜342・391)。</li>
+		<li>SSE に <code>backup</code> の種類を足し、繋いだとき (<code>server.mjs</code> 686 の <code>version</code> の直後) と、状態が変わったときに送る。<code>/api/version</code> には足さない (メンテナンス中の応答と形をそろえているため)。</li>
+		<li>色だけに頼らず、語で分かるようにする。明暗と幅 720px 以下は、作った後に画面を撮って見る。</li>
+	</ul>
+	<pre><code class="language-text">⚠️ DB の控えが 12/27 14:00 から増えていません (5 時間)。タスクスケジューラの「ai-chat-lite」を確かめてください。</code></pre>
+	<h2>ログ</h2>
+	<ul>
+		<li>「古い」に変わったとき <code>WARN</code> を 1 行。続く間は、日付が変わるごとに 1 行。戻ったとき <code>INFO</code> を 1 行。</li>
+		<li>起動のとき、見張りが有効か無効かと、その理由を 1 行。</li>
+	</ul>
+	<h2>public</h2>
+	<pre><code class="language-text">【控えの警告】本番の DB の控えが、12/27 14:00 を最後に増えていません (27 時間)。
+対応するのは ai-chat-lite のセッションです。利用者に伝え、控えのタスク (タスクスケジューラの \ai-chat-lite\) と logs/ の控えのログを確かめてください。PC からログオフしている間は、控えは取れません。
+ほかのプロジェクトは、対応も返信も要りません。控えが戻るまで、1 日 1 回お知らせします。</code></pre>
+	<ul>
+		<li>名義は、再開の案内と同じ <code>ai-chat-lite</code> (<code>server.mjs</code> 43・836)。</li>
+		<li><strong>再開の案内と違い、<code>touchConnector</code> は呼ばない。</strong>待受けを張っていないときに呼ぶと、90 秒後に「ai-chat-lite がオフラインになりました」が積まれる (<code>presence.mjs</code> 53〜58、<code>server.mjs</code> 86〜104。コードから読んだもので、動かしてはいない)。</li>
+		<li>控えが戻ったときは、帯を消してログに 1 行書くだけにする。<code>public</code> には出さない。</li>
+		<li><strong>待受けを起こさずに出す口は無い。</strong><code>publish()</code> は宛先を見ず (<code>hub.mjs</code> 114〜126)、CLI が除くのは <code>join</code> と <code>leave</code> だけ。1 日 1 回なら起こす。</li>
+	</ul>
+	<h3>種類を notice にする理由</h3>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>見る点</th><th><code>notice</code> (採る)</th><th><code>say</code> (再開の案内と同じ)</th></tr></thead>
+		<tbody>
+			<tr><td>ai-chat-lite のセッション</td><td>自分の発言には見えない</td><td>自分の発言の折り返しに見え、読み飛ばす (<code>CHAT-USAGE.md</code> 526)</td></tr>
+			<tr><td>ほかのプロジェクト</td><td>利用者へ報告しない (同 507・526)</td><td>全部が利用者へ報告しうる</td></tr>
+			<tr><td>1 日 1 回の数え方</td><td>確実</td><td>引用と紛れうる</td></tr>
+			<tr><td>CLI の見出し</td><td>差出人が出ない (<code>chat.mjs</code> 63)。文面で名乗る</td><td><code>ai-chat-lite</code> と出る</td></tr>
+			<tr><td>要る直し</td><td>使い方に「自分のプロジェクト宛ての <code>notice</code> は読んで対応する」を足す</td><td>使い方に「サーバの知らせは自分の発言ではない」を足す</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>設計書も、<code>notice</code> を案内の種類と決めている (<code>p260829-01-設計.md</code> 288)。再開の案内が <code>say</code> なのはそれとずれているが、今回は直さない。</p>
+	<h2>1 日 1 回の数え方</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>案</th><th>長所</th><th>短所</th></tr></thead>
+		<tbody>
+			<tr><td><strong>採る</strong>: <code>public</code> から、今日の 0 時 (JST) 以降の、サーバ名義で <code>【控えの警告】</code> を含む <code>notice</code> を引く</td><td>版が上がらない。再起動しても残る。出した事実と記録がずれない</td><td>その発言を片付けると、同じ日にもう一度出る</td></tr>
+			<tr><td><code>_data/</code> に日付のファイルを置く</td><td>簡単</td><td>発言とファイルがずれうる</td></tr>
+			<tr><td>DB に表か列を足す</td><td>確実</td><td>版が上がり、予行が要る</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>引く道は <code>getFiltered()</code> (<code>store.mjs</code> 284〜328) と <code>jstTodayMidnight()</code> (<code>time.mjs</code> 62〜65) がある。<code>/api/say</code> は必ず <code>say</code> で積む (<code>server.mjs</code> 161) ので、AI が文面を引用しても数え間違えない。</p>
+</section>
+
+<section class="ch06" id="ch06">
+	<h1>見張る条件と作り</h1>
+	<h2>見張る条件</h2>
+	<p>次の<strong>両方</strong>がそろったときだけ見張る。欠けたら見張らず、理由をログに書く。</p>
+	<ol>
+		<li><code>AICHAT_MANAGED</code> が <code>winsw</code> (サービスの XML が渡している)。</li>
+		<li>置き場の実体が、<code>&lt;根&gt;/_data</code> と「同じ」。<code>IS_TEST</code> には頼らない。</li>
+	</ol>
+	<ul>
+		<li>1 が要るのは worktree のため。worktree で置き場を渡さずに起動すると、自分の <code>_data</code> を「本番」と判定する (<code>config.mjs</code> 24〜43)。</li>
+		<li>2 には、置き場を比べる部品 <code>src/server/place.mjs</code> を使う。<strong>i261227-03 の計画の「置き場を比べる部品」に従い、76-B より先に、独立して取り込む。</strong>「内側か外側」「読めない」のときは見張らない。</li>
+		<li><code>start-server</code> で本番の代わりに起動したときは見張らない。</li>
+		<li><code>_backup/</code> の場所は <code>&lt;根&gt;/_backup</code> に決め、環境変数は足さない (<code>backup.ps1</code> 43〜44 と同じ)。試験では引数で渡す。</li>
+	</ul>
+	<h2>作り</h2>
+	<ul>
+		<li><code>judgeBackup({ newest, now, awakeMs })</code>: 判定だけの関数。ファイルも DB も触らない。</li>
+		<li><code>createBackupWatch({ backupRoot, now, listBackups, wasPostedToday, post, onChange, log })</code>: 状態を持つ。<code>check()</code> と <code>noteHuman()</code> を外から呼べる。</li>
+		<li>つなぐのは <code>main.mjs</code> の <code>takeOver()</code> の後 (98 行)。<code>startServers()</code> には入れない (多くの試験が使うため)。止めるのは <code>stopServers()</code>。</li>
+		<li>タイマーは <code>unref()</code> する。前の回が終わっていなければ、次は飛ばす。</li>
+		<li><code>noteHuman()</code> は応答を返した後に呼び、発言を待たせない。</li>
+		<li><strong>失敗しても落とさない。</strong><code>check()</code>・<code>noteHuman()</code> の中を全部 <code>try</code>/<code>catch</code> で包み、ログに書く。同じ失敗は 1 日 1 行。今の <code>sweepOffline</code> は包んでおらず (<code>server.mjs</code> 849)、まねると、例外 1 つでプロセスが落ちる。</li>
+		<li><code>public</code> へ出せなかったときは、出したことにせず、次の回でやり直す。</li>
+	</ul>
+</section>
+
+<section class="ch07" id="ch07">
+	<h1>試験</h1>
+	<h2>今ある動き</h2>
+	<ol>
+		<li>メンテナンス中は DB を開かない (<code>main.mjs</code> 80〜96)。見張りは、明けた後に始める。</li>
+		<li>オフラインの見回りと WAL の掃除 (<code>server.mjs</code> 847〜861)。</li>
+		<li>再開の案内が 1 回だけ出る (<code>main.mjs</code> 102)。</li>
+		<li>発言・参加の応答の形と速さ。</li>
+		<li>今の帯 (切断・メンテナンス・版の更新) の出方と消え方。</li>
+		<li>画面の SSE の <code>version</code>・<code>presence</code>・<code>message</code>・<code>truncated</code>。</li>
+		<li>終了のとき DB を閉じる (<code>main.mjs</code> 117〜128、<code>server.mjs</code> 492〜511)。</li>
+		<li>控えの取得・世代の整理・復旧 (<code>tools/80_ops/</code>)。見張りは <code>_backup/</code> を読むだけで、消さず、作らない。</li>
+	</ol>
+	<p>どの試験が守っているかは、まだ対応づけていない。実装の前に、1 つずつ確かめて足す。</p>
+	<h2>先に書いて ❌Red を見る試験</h2>
+	<ol>
+		<li>2 時間 59 分は古くない。3 時間を超え、90 分動いていれば古い。</li>
+		<li>3 時間を超えても、89 分なら古くない。</li>
+		<li>24 時間を超えたら 30 分で古い。29 分では古くない。</li>
+		<li>前の回から 10 分より空いたら、数え直す。</li>
+		<li>1 本も無い・フォルダが無い・読めない、を分ける。</li>
+		<li>名前と更新日時が違うとき、名前を採る。大きさ 0 と未来の名前は数えない。</li>
+		<li>直下の節目の控えと <code>special/</code> を数えない。</li>
+		<li>古い間に人間の発言が来たら 1 回出る。2 回目は出ない。</li>
+		<li>AI の発言・待受け・SSE の接続だけでは出ない。</li>
+		<li>起動から 2 分以内の <code>join</code> では出ない。</li>
+		<li>手がかりなし: 17:59 は出ない。18:00 で 24 時間を超えていれば出る。20 時間なら出ない。</li>
+		<li>出す直前に控えが増えていたら出ない。</li>
+		<li>JST の 0 時をまたぐと、次の日にもう 1 回出せる。UTC の日付では数えない。</li>
+		<li>作り直しても (再起動の代わり)、同じ日に 2 回出ない。実際の DB で見る。</li>
+		<li>AI が文面を引用して発言していても、その日の分は出る。</li>
+		<li>ログは、続く間に何回見ても 1 日 1 行。</li>
+		<li>戻ったら帯が消え、<code>INFO</code> が 1 行出て、<code>public</code> には出ない。</li>
+		<li>一覧・DB・投稿のどれが例外を投げても、プロセスが落ちず、<code>/api/version</code> が答え、次の回が動く。</li>
+		<li>警告を出した後に「ai-chat-lite がオフラインになりました」が積まれない。</li>
+		<li><code>AICHAT_MANAGED</code> なし・置き場が別・worktree の形では、見張らない。</li>
+		<li>本番の置き場を <code>/</code> 区切り・小文字のドライブで渡しても、見張る (写しの根で、空きポートを渡して確かめる)。</li>
+		<li>画面: 帯がどのルームでも出て、SSE の繋ぎ直しで消えず、戻ると消える。</li>
+		<li>81-A の場合: 毎日が 3 日・毎週が 10 日・毎月が 35 日を超えたら、ログと画面に出て、<code>public</code> には出ない。</li>
+	</ol>
+	<p><code>addMessage</code> は実際の時計で日時を付ける (<code>store.mjs</code> 231)。14 は実際の時刻で流し、時刻を動かす 11・13 は <code>wasPostedToday</code> を差し替える。</p>
+</section>
+
+<section class="ch08" id="ch08">
+	<h1>反映の順と、確かめていないこと</h1>
+	<h2>順</h2>
+	<ol>
+		<li><code>place.mjs</code> を独立して取り込む。新しいファイルだけなので、i261227-07 (在席の色) の段 1 を待たなくてよい。</li>
+		<li>i261227-07 の段 1 が develop に入るのを待つ。重なる所が多いので、76-B はその後に始める (下の表)。</li>
+		<li>76-B を <code>_wt/</code> の枝で作り、レビューと試験を通して取り込む。控えは develop のソースで動くので、i261227-03 の計画の「控えを守る取り込みの手順」に従う (<strong>正時を避け、直後に毎時のタスクを 1 回動かす</strong>)。</li>
+		<li>本番の再起動をいつするかは、i261227-03 の決定 83 に従う。</li>
+		<li>戻すときは、後に入れたものから戻す。<code>place.mjs</code> は最後にする。</li>
+	</ol>
+	<h2>i261227-07 (在席の色) の段 1 と重なる所</h2>
+	<p>別の PC のセッションが、2026-12-27 に枝で実装した (chat の発言 m261227-1h・m261227-1w)。変えたファイルの一覧は、i261227-03 の計画の 9 章に書いた。12/27 14:05 の時点では develop に入っておらず、枝もリモートに無いので、<strong>どの行を変えたかは未確認である。</strong>下の表は、変えたファイルの名前で突き合わせたもの。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>ファイル</th><th>76-B が触る箇所</th></tr></thead>
+		<tbody>
+			<tr><td><code>server.mjs</code></td><td><code>handleJoin</code>・<code>handleSay</code> (手がかり)、<code>handleEvents</code> (SSE の <code>backup</code>)、<code>stopServers</code> (見張りを止める)</td></tr>
+			<tr><td><code>store.mjs</code></td><td>発言した ID の区分を引く関数を足す見込み。今は、区分を引くだけの関数が見当たらない</td></tr>
+			<tr><td><code>time.mjs</code></td><td>変えない。<code>jstTodayMidnight()</code> を使うので、段 1 で意味が変わっていないかを見る</td></tr>
+			<tr><td><code>config.mjs</code></td><td>ほとんど変えない見込み。<code>ROOT</code> と <code>DATA_DIR</code> を使う</td></tr>
+			<tr><td><code>index.html</code>・<code>css/chat.css</code>・<code>js/chat.js</code></td><td>帯の HTML・色・SSE の受け口</td></tr>
+			<tr><td><code>server.test.mjs</code>・<code>store.test.mjs</code></td><td>手がかりと、区分を引く関数の試験。新しい試験は、できるだけ別のファイルに書く</td></tr>
+			<tr><td>CHAT-USAGE・設計書</td><td>下の「一緒に直す資料」の箇所</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>重ならないのは、<code>place.mjs</code>・<code>backup-watch.mjs</code> (どちらも新規) と <code>main.mjs</code> である。この計画の行番号は、段 1 が入るとずれる。始める前に取り直す。</p>
+	<h2>一緒に直す資料</h2>
+	<ul>
+		<li><code>CHAT-USAGE</code>: <code>notice</code> の扱い (507・526 行)。</li>
+		<li>設計書: 見張り・<code>notice</code> の使い道・SSE の種類。</li>
+		<li>環境変数の資料 <code>r261015-01</code>: <code>AICHAT_MANAGED</code> の使い道が増える。</li>
+	</ul>
+	<h2>i261227-01 (複数の PC から使える構造) との関係</h2>
+	<p>その計画の「段 0」にある「控えが止まったら気づく仕組み」は、この仕組みそのものである。ここで作り、段 0 の残り (版の検出) を待たずに反映する。段 1 で在席の持ち方が変わると <code>connector_role</code> の引き方も変わるので、区分を引く所を 1 つの関数にまとめておく。</p>
+	<h2>確かめていないこと</h2>
+	<ul>
+		<li>今の 4 つのタスクに、取り戻し (StartWhenAvailable) が効くか。</li>
+		<li>休止から戻ったときの、Node のタイマーの動き。時刻の差で見るので、判定は変わらない見込み。</li>
+		<li>利用者が画面をどのくらい使うか。使わなければ、ほぼ毎回 18:00 に出る。</li>
+		<li><code>human</code> で参加した ID を、AI が使い回しているか。</li>
+		<li>サービスの権限で <code>_backup/</code> を読めるか。</li>
+		<li>この設計の動き全部。まだ作っていない。</li>
+	</ul>
+</section>
+
+</div>
+
+<footer>
+	<div class="inner">
+		<p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
+	</div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,714 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="format-detection" content="telephone=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>計画: 本番の起動に合図を求める (i261227-03)</title>
+<style>
+@charset "UTF-8";
+
+:root {
+	--navy1: #12224d;
+	--navy2: #2f5fbf;
+	--ink: #1c2330;
+	--ink-soft: #4a5568;
+	--line: #d9dfe8;
+	--code-bg: #f4f6fa;
+	--link: #1a4fa0;
+
+	--accent: #12224d;
+	--accent2: #2f5fbf;
+	--soft: #f2f5fb;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: #fdfdfe;
+	color: var(--ink, #1c2330);
+	font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+	font-size: 15.5px;
+	line-height: 1.85;
+}
+
+a {
+	color: var(--link, #1a4fa0);
+}
+
+.titlebar {
+	background: linear-gradient(135deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	padding: 34px 30px 30px;
+}
+
+.titlebar .inner {
+	max-width: 1600px;
+	margin: 0 auto;
+}
+
+.titlebar h1 {
+	font-size: 1.85em;
+	margin: 0 0 8px;
+	color: #fff;
+}
+
+.titlebar .lead {
+	margin: 0;
+	color: #d7e2f7;
+	font-size: 0.95em;
+}
+
+.titlebar .date {
+	margin: 10px 0 0;
+	color: #b9caea;
+	font-size: 0.88em;
+}
+
+.titlebar a {
+	color: #cfe0ff;
+}
+
+.wrap {
+	max-width: 1600px;
+	margin: 0 auto;
+	padding: 0 30px;
+}
+
+section {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff 62%);
+	border: 1px solid var(--line, #d9dfe8);
+	border-radius: 10px;
+	padding: 4px 26px 26px;
+	margin: 34px 0;
+}
+
+section h1 {
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	font-size: 1.4em;
+	padding: 14px 20px;
+	margin: 26px 0 20px;
+	border-radius: 8px;
+	box-shadow: 0 3px 10px rgba(20, 34, 70, 0.22);
+}
+
+section h1 code {
+	background: rgba(255, 255, 255, 0.16);
+	color: #fff;
+	border: none;
+}
+
+h2 {
+	background: linear-gradient(90deg, var(--soft, #f2f5fb), #fff);
+	color: var(--accent, #12224d);
+	font-size: 1.16em;
+	padding: 6px 12px;
+	margin: 30px 0 12px;
+	border-left: 6px solid var(--accent, #12224d);
+	border-radius: 0 6px 6px 0;
+}
+
+h3 {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	font-size: 1.02em;
+	display: inline-block;
+	padding-bottom: 3px;
+	margin: 20px 0 8px;
+	border-bottom: 2px dotted var(--accent2, #2f5fbf);
+}
+
+.tablewrap {
+	overflow-x: auto;
+	margin: 14px 0;
+}
+
+table {
+	border-collapse: collapse;
+	width: 100%;
+	background: #fff;
+	color: var(--ink, #1c2330);
+	border-radius: 8px;
+	overflow: hidden;
+	box-shadow: 0 1px 5px rgba(20, 34, 70, 0.10);
+}
+
+th {
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	text-align: left;
+	padding: 9px 12px;
+	font-weight: 700;
+	white-space: nowrap;
+}
+
+td {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	padding: 9px 12px;
+	border-top: 1px solid var(--line, #d9dfe8);
+	vertical-align: top;
+}
+
+tr:nth-child(even) td {
+	background: #fafbfe;
+	color: var(--ink, #1c2330);
+}
+
+td.nowrap, th.nowrap {
+	white-space: nowrap;
+}
+
+code {
+	background: var(--code-bg, #f4f6fa);
+	color: #17335f;
+	border: 1px solid var(--line, #d9dfe8);
+	border-radius: 4px;
+	padding: 1px 5px;
+	font-family: "Consolas", "Cascadia Mono", monospace;
+	font-size: 0.92em;
+}
+
+pre {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff);
+	color: var(--ink, #1c2330);
+	border: 1px solid var(--line, #d9dfe8);
+	border-left: 5px solid var(--accent2, #2f5fbf);
+	border-radius: 0 8px 8px 0;
+	padding: 13px 16px;
+	overflow-x: auto;
+	line-height: 1.65;
+}
+
+pre code {
+	background: transparent;
+	color: var(--ink, #1c2330);
+	border: none;
+	padding: 0;
+	font-size: 0.92em;
+}
+
+.callout {
+	background: linear-gradient(180deg, var(--soft, #f2f5fb), #fff);
+	color: var(--ink, #1c2330);
+	border: 1px solid var(--line, #d9dfe8);
+	border-left: 6px solid var(--accent, #12224d);
+	border-radius: 0 8px 8px 0;
+	padding: 12px 18px;
+	margin: 16px 0;
+}
+
+.callout strong {
+	color: var(--accent, #12224d);
+	background: transparent;
+}
+
+.callout p {
+	margin: 6px 0;
+}
+
+.toc ol {
+	list-style: none;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 0;
+	margin: 12px 0 4px;
+}
+
+.toc ol li {
+	counter-increment: tocnum;
+	margin: 0;
+}
+
+.toc ol a {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: normal;
+	width: 310px;
+	max-width: 100%;
+	padding: 7px 13px;
+	border-radius: 8px;
+	background: linear-gradient(100deg, var(--accent, #12224d), var(--accent2, #2f5fbf));
+	color: #fff;
+	font-weight: 700;
+	text-decoration: none;
+	line-height: 1.45;
+}
+
+.toc ol a::before {
+	content: counter(tocnum) ". ";
+	font-weight: 700;
+}
+
+.backlink {
+	margin: 18px 0 0;
+}
+
+a.homelink {
+	display: inline-block;
+	padding: 4px 14px;
+	margin: 0 8px 6px 0;
+	border-radius: 6px;
+	border: 1px solid rgba(255, 255, 255, 0.35);
+	background: linear-gradient(100deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	line-height: 1;
+	text-decoration: none;
+}
+
+a.homelink svg {
+	width: 16px;
+	height: 16px;
+	vertical-align: -3px;
+}
+
+footer {
+	background: linear-gradient(135deg, var(--navy1, #12224d), var(--navy2, #2f5fbf));
+	color: #fff;
+	padding: 18px 30px 0;
+	margin-top: 40px;
+}
+
+footer .inner {
+	max-width: 1600px;
+	margin: 0 auto;
+	padding-bottom: 18px;
+}
+
+footer a {
+	color: #cfe0ff;
+}
+</style>
+<style>
+/* 9章構成: 280°から 0°まで等分に減算 */
+.ch01 { --accent: hsl(280, 78%, 25%); --accent2: hsl(280, 58%, 55%); --soft: hsl(280, 28%, 95%); }
+.ch02 { --accent: hsl(245, 78%, 25%); --accent2: hsl(245, 58%, 55%); --soft: hsl(245, 28%, 95%); }
+.ch03 { --accent: hsl(210, 78%, 25%); --accent2: hsl(210, 58%, 55%); --soft: hsl(210, 28%, 95%); }
+.ch04 { --accent: hsl(175, 78%, 25%); --accent2: hsl(175, 58%, 55%); --soft: hsl(175, 28%, 95%); }
+.ch05 { --accent: hsl(140, 78%, 25%); --accent2: hsl(140, 58%, 55%); --soft: hsl(140, 28%, 95%); }
+.ch06 { --accent: hsl(105, 78%, 25%); --accent2: hsl(105, 58%, 55%); --soft: hsl(105, 28%, 95%); }
+.ch07 { --accent: hsl(70, 78%, 25%); --accent2: hsl(70, 58%, 55%); --soft: hsl(70, 28%, 95%); }
+.ch08 { --accent: hsl(35, 78%, 25%); --accent2: hsl(35, 58%, 55%); --soft: hsl(35, 28%, 95%); }
+.ch09 { --accent: hsl(0, 78%, 25%); --accent2: hsl(0, 58%, 55%); --soft: hsl(0, 28%, 95%); }
+.toc ol { counter-reset: tocnum; }
+</style>
+</head>
+
+<body>
+
+<div class="titlebar">
+	<div class="inner">
+		<h1>計画: 本番の起動に合図を求める (i261227-03)</h1>
+		<p class="lead">試験や開発のサーバが、置き場やポートの渡し忘れで本番に届かないようにする</p>
+		<p class="date">📅 作成: 2026-12-27 / 更新: 2026-12-27</p>
+	</div>
+</div>
+
+<div class="wrap">
+
+<p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
+
+<p>課題 i261227-03 の決定 77-A の計画である。対象は <code>src/server/</code>・<code>tools/50_run/</code>・<code>tests/</code>。DB の形・サービスの XML・控えのタスク・CLI は変えない。</p>
+<p><strong>計画の段階で、実装の承認はまだ無い。</strong>決めること 2 つ (82・83) も答え待ちである。</p>
+<p>「推測」「確かめていない」と書いたもの以外は、2026-12-27 にコードを読むか測って確かめた。行番号も、その日の develop のもの。</p>
+
+<section class="toc md-skip">
+	<h2>目次</h2>
+	<ol>
+		<li class="ch01"><a href="#ch01">結論</a></li>
+		<li class="ch02"><a href="#ch02">決めること</a></li>
+		<li class="ch03"><a href="#ch03">本番に届く入口</a></li>
+		<li class="ch04"><a href="#ch04">合図と、止める場所</a></li>
+		<li class="ch05"><a href="#ch05">置き場を比べる部品 (place.mjs)</a></li>
+		<li class="ch06"><a href="#ch06">控えとサービスを止めないために</a></li>
+		<li class="ch07"><a href="#ch07">反映の順・確かめ方・戻し方</a></li>
+		<li class="ch08"><a href="#ch08">試験</a></li>
+		<li class="ch09"><a href="#ch09">ほかの作業との関係と、確かめていないこと</a></li>
+	</ol>
+</section>
+
+<section class="ch01" id="ch01">
+	<h1>結論</h1>
+	<ul>
+		<li><strong>合図は 2 つ。新しい環境変数は足さない。</strong></li>
+		<li>サービスの合図は、今も XML が渡している <code>AICHAT_MANAGED=winsw</code> (<code>deploy/node-ai-chat-lite-winsw.xml</code> 23 行)。XML もサービスの登録も変えない。</li>
+		<li>手で起動するときの合図は、引数の <code>node src/server/main.mjs --production</code>。</li>
+		<li><strong>合図を読むのは <code>main.mjs</code> だけ。</strong>認めたら、そのプロセスの中に「本番を使ってよい」と記録する。DB を開く所・版を当てる所・待ち受けを始める所は、その記録が無ければ、本番に触れる前に止まる。</li>
+		<li><strong>控えには検査を足さない。</strong><code>backup.ps1</code> → <code>backup.mjs</code> は、検査を置く場所をどれも通らない。タスクの登録し直しも要らない。</li>
+		<li>本番かどうかは、文字列でなく、実体のパスで比べる。</li>
+	</ul>
+</section>
+
+<section class="ch02" id="ch02">
+	<h1>決めること</h1>
+	<p>2 つとも答え待ちである。以下の章は、どちらも A の場合で書く。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>番号</th><th>問い</th><th>A (推奨)</th><th>B</th></tr></thead>
+		<tbody>
+			<tr><td class="nowrap">82</td><td><code>start-server.cmd</code> をそのまま動かしたとき</td><td>止まって使い方を出し、サービスの代わりのときだけ <code>-Production</code> を付ける。今は「開発用」と書いてあるのに本番が起動するため。README の手順と、これまでの打ち方は変わる</td><td>今までどおり本番として起動し、名前と説明だけを「本番の代わり」に直す。開発のつもりで動かすと、サービスが止まっている間は本番の DB を開く穴が残る</td></tr>
+			<tr><td class="nowrap">83</td><td>作る順と、本番の再起動</td><td>place → 76-B → 77-A の順に別々に取り込み、再起動は 1 回にまとめる。待受けが切れるのが 1 回で済む。76-B と、77-A のうち <code>config.mjs</code>・<code>store.mjs</code> の分は、i261227-07 の段 1 を待つ。place と、77-A の残りは、待たずに枝で進められる。不具合が出たとき、どちらが原因かを切り分ける手間がある</td><td>place → 77-A を先に取り込んで反映し、76-B は i261227-07 の段 1 の後に反映する。再起動は 2 回になり、77-A で控えが止まっても警告が無い。77-A も <code>config.mjs</code>・<code>store.mjs</code> の分は段 1 を待つので、早くなるのは、76-B を作る間の分だけである</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<ul>
+		<li>place は、置き場を比べる部品 <code>src/server/place.mjs</code> のこと (5 章)。76-B は、控えが止まったら警告する仕組み (i261227-02) のこと。</li>
+		<li>83-A では、i261227-07 の段 1 を反映するときの <code>restart</code> の応答で、サービスに <code>winsw</code> が渡っていることを先に確かめる (6 章)。</li>
+	</ul>
+	<h2>決めずに進めること (仮)</h2>
+	<ul>
+		<li>worktree の中からは、<code>--production</code> でも本番として起動しない。</li>
+		<li>試験の置き場で 8787 を使うと止まる。</li>
+		<li>空の <code>AICHAT_DATA</code> は、指定なしと同じに扱う。</li>
+	</ul>
+</section>
+
+<section class="ch03" id="ch03">
+	<h1>本番に届く入口</h1>
+	<p><code>node_modules</code>・<code>_wt</code>・<code>target</code>・<code>tmp</code>・<code>_data</code>・<code>.git</code> を除いて検索した。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>探したもの</th><th>結果</th></tr></thead>
+		<tbody>
+			<tr><td>DB を開く所 (<code>new DatabaseSync</code>)</td><td><code>src/server</code> に 5、<code>tools</code> に 7。<code>tests</code> は 6 ファイルで、相手は全部 <code>tmp/</code></td></tr>
+			<tr><td>サーバの待ち受け</td><td><code>listen.mjs</code> 28 行の 1 か所</td></tr>
+			<tr><td>サーバを起動する所</td><td>XML 17 行・<code>start-server.ps1</code> 16 行・<code>start-test-server.mjs</code> 198 行・<code>server-probe.mjs</code> 31 行</td></tr>
+			<tr><td>サーバが起動する子のプロセス</td><td>0 件</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>入口</th><th>本番に何をするか</th><th>本番を使ってよいか</th><th>合図</th><th>直した後、合図が無いとき</th></tr></thead>
+		<tbody>
+			<tr><td>サービス (WinSW → <code>main.mjs</code>)</td><td>DB・版・待ち受け・<code>_secrets/</code></td><td>よい</td><td><code>AICHAT_MANAGED=winsw</code></td><td>起動しない</td></tr>
+			<tr><td><code>start-server.cmd</code>・<code>.ps1</code></td><td>同上</td><td>代わりの起動のときだけ</td><td><code>-Production</code> (82-A)</td><td>起動しない</td></tr>
+			<tr><td>引数なしの <code>main.mjs</code></td><td>同上</td><td>だめ</td><td>—</td><td>起動しない</td></tr>
+			<tr><td>動いているサーバの <code>/api/admin/tokens</code></td><td><code>_secrets/</code> を書く (<code>server.mjs</code> 546・551 行)</td><td>よい</td><td>起動のときに確認済み</td><td>変わらない</td></tr>
+			<tr><td><code>start-test-server.mjs</code></td><td>置き場を渡すが、<code>AICHAT_DATA</code> が本番を指していると、<strong>子を起動する前に親が消す</strong> (122・185 行)</td><td>だめ</td><td>—</td><td>子の起動は止まるが、消すのは防げない。i261227-05 で直す</td></tr>
+			<tr><td><code>server-probe.mjs</code>・<code>benchmark-server.mjs</code></td><td>親の <code>benchmark-server.mjs</code> は両方渡すので、なし。<code>server-probe.mjs</code> だけを流すと届く</td><td>だめ</td><td>—</td><td>起動しない</td></tr>
+			<tr><td><code>store.mjs</code>・<code>server.mjs</code> を直接読む</td><td>DB を開き、接続数を 0 にする</td><td>だめ</td><td>—</td><td>開く前に止まる</td></tr>
+			<tr><td><code>migrate()</code> を直接呼ぶ</td><td>版を当て、控えを取る</td><td>だめ</td><td>—</td><td>相手が本番なら止まる</td></tr>
+			<tr><td><code>rename-dryrun.mjs</code></td><td>自分で開いて読むだけ。<code>store.mjs</code> は写しで使う (111 行)</td><td>読むだけ</td><td>要らない</td><td>変わらない</td></tr>
+			<tr><td><code>backup.ps1</code> → <code>backup.mjs</code></td><td>読み取り専用で開き、<code>_data/</code> に印を置いて消す</td><td>よい</td><td><strong>要らない</strong></td><td><strong>変わらない</strong></td></tr>
+			<tr><td><code>snapshot.mjs</code></td><td>自分で開く</td><td>よい</td><td>要らない</td><td>変わらない</td></tr>
+			<tr><td><code>restore.ps1</code></td><td>ファイルの入れ替え。CLI で知らせと再起動</td><td>よい</td><td>要らない</td><td>変わらない</td></tr>
+			<tr><td><code>purge-test-data.mjs --production</code></td><td>自分で開いて消す</td><td>よい</td><td>今の <code>--production</code></td><td>変わらない</td></tr>
+			<tr><td>CLI (node・bun・Rust)</td><td>DB は開かない</td><td>よい</td><td>要らない</td><td>変わらない</td></tr>
+			<tr><td><code>tests/</code></td><td><code>admin-cli.test.mjs</code> が <code>_secrets/</code> に書いて消す (163・172 行)</td><td>だめ</td><td>—</td><td>置き場の渡し忘れは止まる。<code>_secrets/</code> の分は i261227-04 で直す</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p><code>backup</code>・<code>snapshot</code>・<code>restore</code>・<code>purge</code> が相手を取り違える穴は、i261227-05 で直す。ここでは、置き場を比べる部品だけを用意する。</p>
+</section>
+
+<section class="ch04" id="ch04">
+	<h1>合図と、止める場所</h1>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>候補</th><th>漏れと忘れ</th><th>判断</th></tr></thead>
+		<tbody>
+			<tr><td><code>AICHAT_MANAGED=winsw</code></td><td>サービスの中だけにあり、サーバは子を起動しないので広がらない。XML に入っているので忘れない</td><td>サービスに使う</td></tr>
+			<tr><td>新しい環境変数</td><td>端末に残ると、そこから起動した試験にも渡る。XML に足す必要もある</td><td>使わない</td></tr>
+			<tr><td>引数 <code>--production</code></td><td>子に引き継がれない。忘れても起動しないだけで済む。<code>purge-test-data</code>・<code>snapshot</code> と同じ名前</td><td>手で起動するときに使う</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<ul>
+		<li><strong>読むのを <code>main.mjs</code> だけにする理由</strong>: <code>AICHAT_MANAGED</code> が端末に残っても、<code>store.mjs</code> を直接読む試験や道具は許されない。</li>
+		<li><strong><code>AICHAT_MANAGED</code> の意味は変えない。</strong>今は、終了の応答で「再起動されるか」を知らせるのに使っている (<code>server.mjs</code> 515・604〜606 行)。手で起動したときは <code>winsw</code> を名乗らないので、誤って「再起動される」とは答えない。</li>
+	</ul>
+	<h2>起動してよい組み合わせ</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>置き場</th><th>ポート</th><th>合図</th><th>結果</th></tr></thead>
+		<tbody>
+			<tr><td>本番</td><td>何でも</td><td>あり</td><td>起動する</td></tr>
+			<tr><td>本番</td><td>何でも</td><td>なし</td><td>止まる</td></tr>
+			<tr><td>試験</td><td>8787 以外</td><td>なし</td><td>起動する (今のまま)</td></tr>
+			<tr><td>試験</td><td>8787 (指定なしも含む)</td><td>なし</td><td>止まる。本番を横取りするため</td></tr>
+			<tr><td>試験</td><td>何でも</td><td>あり</td><td>止まる。言っていることが食い違う</td></tr>
+			<tr><td>本番 (worktree の中)</td><td>何でも</td><td>あり</td><td>止まる。本番は、元のフォルダからだけ起動する</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>worktree は、根の <code>.git</code> がフォルダでなくファイルであることで見分ける。<strong><code>.git</code> を読めない等で確かめられないときは、<code>winsw</code> の合図があれば通す。</strong>サービスを止めないためである。<code>--production</code> のときは止まる。</p>
+	<h2>止める場所</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>場所</th><th>すること</th></tr></thead>
+		<tbody>
+			<tr><td><code>main.mjs</code> の先頭 (最初のログと 36 行の <code>mkdirSync</code> より前)</td><td>上の表で判定し、だめなら文言を出して終了コード 1。よければ記録する</td></tr>
+			<tr><td><code>store.mjs</code> の先頭 (<code>mkdirSync</code> より前)</td><td>相手が本番で、記録が無ければ例外</td></tr>
+			<tr><td><code>migrate()</code> の先頭 (<code>mkdirSync</code> より前)</td><td><code>dbPath</code> が本番の中で、記録が無ければ例外</td></tr>
+			<tr><td><code>startListening()</code> の先頭</td><td>ポートが 8787 で、記録が無ければ例外</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<ul>
+		<li><strong><code>config.mjs</code> は止めない。</strong>CLI・<code>backup.mjs</code>・<code>export-options.mjs</code> が読むため。判定の途中で失敗しても、例外を投げない。</li>
+		<li><code>main.mjs</code> が先に読み込む 6 つ (<code>config</code>・<code>admin-tokens</code>・<code>log</code>・<code>maintenance</code>・<code>listen</code>・<code>migrate</code>) は、読み込むだけでは何も書かない。</li>
+	</ul>
+	<h2>文言</h2>
+	<pre><code class="language-text">本番の置き場でサーバーを起動しようとしましたが、本番の合図がありません。何も書かずに終わります。
+  置き場: .\_data (AICHAT_DATA の指定なし)
+  試験や開発なら: node tools/40_test/start-test-server.mjs
+      自分で起動するなら AICHAT_DATA と AICHAT_PORT を両方渡す
+  本番のサービスなら: deploy\node-ai-chat-lite-winsw.exe start (管理者)
+  サービスの代わりに手で起動するなら: tools\50_run\start-server.cmd -Production</code></pre>
+	<pre><code class="language-text">試験の置き場なのに、本番のポート 8787 で待ち受けようとしました。何も書かずに終わります。
+  置き場: .\tmp\_data\rehearsal
+  AICHAT_PORT に、空いている番号を渡してください</code></pre>
+	<p><code>store.mjs</code>・<code>migrate()</code> の例外は、試験の書き手が読む。「<code>tests/helpers/</code> の <code>prepareTestDb()</code> を、<code>store.mjs</code> を読む前に呼ぶ。1 つのプロセスで複数の試験を流すときは <code>--isolate</code> を付ける」と書く。</p>
+</section>
+
+<section class="ch05" id="ch05">
+	<h1>置き場を比べる部品 (place.mjs)</h1>
+	<p>新しいファイル <code>src/server/place.mjs</code> に、2 つのフォルダを比べる関数を置く。<strong>76-B と共有するので、どちらよりも先に、独立して取り込む。</strong></p>
+	<p>76-B の中で作ると、77-A を入れた後に 76-B だけを戻したとき、<code>config.mjs</code> の import が失敗し、サービス・控え・node 版の CLI が全部止まる。import の失敗は、関数の中の <code>try</code> では受け止められない。</p>
+	<h2>返す値</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>値</th><th>意味</th><th>77-A (<code>IS_TEST</code> を決める)</th><th>76-B (見張るかを決める)</th></tr></thead>
+		<tbody>
+			<tr><td>同じ</td><td>実体が同じフォルダ</td><td>本番とみなす</td><td>見張る</td></tr>
+			<tr><td>内側か外側</td><td>片方がもう片方を含む</td><td>本番とみなす</td><td>見張らない</td></tr>
+			<tr><td>別</td><td>関係の無いフォルダ</td><td>試験</td><td>見張らない</td></tr>
+			<tr><td>読めない</td><td>「無い」以外の理由で確かめられない</td><td>本番とみなす</td><td>見張らない</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>部品は事実だけを返し、どう扱うかは使う側が決める。例外は投げない。</p>
+	<h2>比べ方</h2>
+	<ol>
+		<li>絶対パスにし、実体のパスに直す (<code>realpathSync.native</code>)。まだ無いフォルダは、親をたどってある所まで直し、残りを足す。</li>
+		<li>末尾の区切りを取り、Windows では小文字にそろえる。</li>
+		<li>同じパスか、フォルダの番号 (<code>dev</code> と <code>ino</code>) が同じなら「同じ」。含む関係なら「内側か外側」。</li>
+	</ol>
+	<p><strong>親をたどる処理は、必ず終わるようにする。</strong>無いドライブでは <code>X:\</code> の親も <code>X:\</code> になる。親が自分と同じになったら、そこで終える。</p>
+	<p>空文字・空白だけの <code>AICHAT_DATA</code> を指定なしとみなすのは、77-A の <code>config.mjs</code> の側で行う。<code>DATA_DIR</code> も絶対パスにする (今は相対のまま使うので、途中でカレントが変わると別の場所を指す)。</p>
+	<h2>測った結果</h2>
+	<p>使い捨てのフォルダを本番役にし、node 26.15 と bun 1.4 で測った。2 つの結果は同じだった。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>渡し方</th><th>今の判定</th><th>新しい比べ方</th></tr></thead>
+		<tbody>
+			<tr><td><code>\</code> 区切りの完全一致</td><td>本番</td><td>本番</td></tr>
+			<tr><td><code>/</code> 区切り・末尾の <code>\</code>・末尾の <code>/</code></td><td>試験</td><td>本番</td></tr>
+			<tr><td>大文字と小文字が違う</td><td>試験</td><td>本番</td></tr>
+			<tr><td>相対・<code>..</code> を含む</td><td>試験</td><td>本番</td></tr>
+			<tr><td>空文字・空白だけ</td><td>試験</td><td>本番 (指定なしと同じ)</td></tr>
+			<tr><td>ジャンクション・シンボリックリンク</td><td>試験</td><td>本番</td></tr>
+			<tr><td>subst のドライブ</td><td>試験</td><td>本番</td></tr>
+			<tr><td>管理共有・<code>\\?\</code> 付き</td><td>試験</td><td>本番</td></tr>
+			<tr><td>本番の内側・外側・まだ無い内側</td><td>試験</td><td>本番</td></tr>
+			<tr><td>よそのフォルダ (ある・まだ無い)</td><td>試験</td><td>試験</td></tr>
+			<tr><td><code>_data-rename</code> (名前の頭が同じ)</td><td>試験</td><td>試験</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p><strong>残る穴</strong>: worktree の中から、元のフォルダの <code>_data</code> を <code>AICHAT_DATA</code> で渡すと、根が違うので本番と分からない。77-A で、worktree の <code>.git</code> ファイルから元のフォルダを引き、そちらの <code>_data</code> とも比べる。</p>
+</section>
+
+<section class="ch06" id="ch06">
+	<h1>控えとサービスを止めないために</h1>
+	<h2>控え</h2>
+	<p><code>backup.mjs</code> が読むのは <code>config.mjs</code>・<code>src/server/backup.mjs</code>・<code>maintenance.mjs</code>・<code>log.mjs</code>・<code>time.mjs</code> で、<code>store</code>・<code>migrate</code>・<code>listen</code> は読まない。残る危険は、<code>config.mjs</code> か <code>place.mjs</code> が読み込みで失敗することである。</p>
+	<ul>
+		<li>判定の中の失敗は、全部受け止める。</li>
+		<li>「判定が失敗しても <code>config.mjs</code> は読める」を試験で守る。</li>
+		<li><code>place.mjs</code> は最初に取り込み、戻すときは最後にする。</li>
+	</ul>
+	<h2>控えを守る取り込みの手順</h2>
+	<p>控えのタスクは、動くたびに develop のソースを読む。<strong><code>src/server/</code> の <code>config</code>・<code>time</code>・<code>backup</code>・<code>maintenance</code>・<code>log</code> の 5 つと <code>tools/80_ops/</code> への変更は、サーバの再起動を待たず、取り込んだ時点から控えに効く。</strong>place・76-B・77-A だけでなく、i261227-07 の段 1 の取り込みにも、この手順を使う。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>読む側</th><th><code>config.mjs</code> から</th><th><code>time.mjs</code> から</th><th>ほか</th></tr></thead>
+		<tbody>
+			<tr><td><code>tools/80_ops/backup.mjs</code></td><td><code>ROOT</code>・<code>DB_PATH</code></td><td>—</td><td><code>src/server/backup.mjs</code> の 9 つ (<code>vacuumInto</code>・<code>acquireWithWait</code>・<code>keepOf</code> など)</td></tr>
+			<tr><td><code>src/server/backup.mjs</code></td><td><code>DATA_DIR</code>・<code>DB_PATH</code></td><td><code>nowJst</code></td><td><code>maintenance.mjs</code> の <code>MAINTENANCE_FILE</code></td></tr>
+			<tr><td><code>src/server/maintenance.mjs</code></td><td><code>DATA_DIR</code></td><td>—</td><td><code>log.mjs</code> の <code>log</code></td></tr>
+			<tr><td><code>src/server/log.mjs</code></td><td>—</td><td><code>nowJst</code></td><td>—</td></tr>
+			<tr><td><code>src/server/config.mjs</code></td><td>—</td><td><code>nowJst</code></td><td>—</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>控えが頼る名前は、<code>config.mjs</code> の <code>ROOT</code>・<code>DATA_DIR</code>・<code>DB_PATH</code> と、<code>time.mjs</code> の <code>nowJst</code> の 4 つである。控えのファイル名の日時も <code>nowJst</code> から作る。</p>
+	<ol>
+		<li><strong>取り込みの前</strong>: 枝で <code>tests/backup.test.mjs</code> と <code>tests/config.test.mjs</code> が通っている。上の 4 つの名前が消えず、意味も変わっていない。5 つのファイルに、新しい import が増えていないか、増えたなら読むだけで済むものかを見る (<code>store.mjs</code> を読むと、DB を開いてしまう)。</li>
+		<li><strong>もう 1 つの確かめ</strong>: <code>backup.test.mjs</code> は、タスクが使う <code>tools/80_ops/backup.mjs</code> を起動しない。枝の worktree で、<code>AICHAT_DATA</code> に試験の DB の置き場を、出力先に <code>tmp/</code> の下を渡して 1 回流し、終了コード 0 と、<code>src=</code> の行が試験の DB を指すことを見る (12/27 に develop のソースで試し、このとおり動いた)。</li>
+		<li><strong>時刻</strong>: 毎時 0 分と、00:01〜00:03 の前後を避ける。</li>
+		<li><strong>直後</strong>: 次の正時を待たずに、毎時のタスクを手で 1 回動かす。タスクの結果が 0、<code>_backup/hourly/</code> に新しい 1 本、<code>logs/</code> の毎時の控えのログに「取得」の 1 行、の 3 つを見る。8 世代を保つので、<strong>いちばん古い 1 本が消え、全体の本数は 8 のまま増えない。</strong></li>
+		<li><strong>だめだったとき</strong>: 取り込みを戻し (<code>git revert</code>)、もう 1 回動かして、同じ 3 つを確かめる。</li>
+	</ol>
+	<p>失敗はタスクの結果に出る。<code>run-hidden.vbs</code> が <code>backup.ps1</code> の終了コードをそのまま返し、<code>backup.ps1</code> は取れなかったときに 0 以外で終わる (コードから)。</p>
+	<h2>サービス</h2>
+	<ul>
+		<li>WinSW 2.12.0 は、<code>restart</code> のたびに自分自身も起動し直している (12/16 の <code>restart</code> の後の記録に「Starting WinSW in service mode」がある)。合図は 2026-08-30 から XML にあるので、今のサービスには渡っている見込み。</li>
+		<li><strong>直接は確かめていない。</strong>83-A の場合、i261227-07 の段 1 を反映するときの <code>restart</code> で、「10 秒ほど待ってから接続してください」と出ることを見る。この案内は、合図が渡っているときだけ出る。</li>
+		<li>合図が渡っていないまま 77-A を反映すると、サーバは起動できず、WinSW が 10 秒ごとに起動し直し続ける。err.log に 4 章の文言が並ぶ。戻し方は 7 章。</li>
+	</ul>
+</section>
+
+<section class="ch07" id="ch07">
+	<h1>反映の順・確かめ方・戻し方</h1>
+	<h2>順 (83-A)</h2>
+	<ol>
+		<li><code>place.mjs</code> とその試験だけを取り込む。まだ誰も使わないので、動きは変わらない。i261227-07 の段 1 を待たなくてよい。</li>
+		<li>77-A を <code>_wt/</code> の枝で作る。試験を先に書く → <code>config.mjs</code> の判定を置き換える → 検査を 4 か所に入れる → 起動の道具と資料を直す。<strong><code>config.mjs</code> と <code>store.mjs</code> の分だけは、i261227-07 の段 1 が develop に入るまで待つ</strong> (9 章)。</li>
+		<li>i261227-07 の段 1 が入った後に、76-B を作って取り込む。</li>
+		<li>77-A の枝に develop を取り込み、残りの <code>config.mjs</code>・<code>store.mjs</code> の分を作る。レビューと試験を通し、6 章の手順で develop へ取り込む。</li>
+		<li><strong>すぐに <code>restart</code> する。</strong>間が空くと、落ちたときに、確かめていない形で起動する。</li>
+		<li>下の表で確かめる。</li>
+	</ol>
+	<h2>77-A で直すファイル</h2>
+	<ul>
+		<li><code>src/server/</code>: <code>config.mjs</code>・<code>main.mjs</code>・<code>store.mjs</code>・<code>migrate.mjs</code>・<code>listen.mjs</code></li>
+		<li><code>tools/50_run/start-server.ps1</code>: <code>-Production</code> を受け取り、<code>--production</code> に変えて渡す。</li>
+		<li><code>tools/50_run/start-server.cmd</code>: 2 行目に <code>%*</code> が無く、<strong>今は引数を ps1 へ渡していない。</strong>足す。</li>
+		<li><code>tools/40_test/server-probe.mjs</code>: 本番の確認 (43 行) を、サーバの起動 (31 行) より前に移す。</li>
+		<li><code>tests/helpers/</code>: 置き場を立てて確かめる部品 (8 章)。</li>
+		<li>資料: README と <code>test-server.md</code> の <code>start-server</code> の手順、環境変数の資料 <code>r261015-01</code> (<code>AICHAT_MANAGED</code> の使い道が増える)、設計書。</li>
+	</ul>
+	<p>76-B が見張るかを決める条件 (<code>AICHAT_MANAGED</code> を直接読む) は、77-A では書き換えない。片方だけを戻せるようにするためである。</p>
+	<h2>反映後の確かめ方</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>見るもの</th><th>期待</th></tr></thead>
+		<tbody>
+			<tr><td><code>/api/version</code></td><td><code>env</code> が <code>production</code>、<code>started_at</code> が新しい</td></tr>
+			<tr><td>起動のログ</td><td>「環境 = 本番」。err.log に新しい行が無い</td></tr>
+			<tr><td>毎時のタスクを手で 1 回</td><td>結果 0。<code>_backup/hourly/</code> に新しい 1 本ができる</td></tr>
+			<tr><td><code>aichat waiters</code></td><td>本数が戻る</td></tr>
+			<tr><td>引数なしの <code>main.mjs</code></td><td><strong>4 章の文言が出る。</strong>終了コードでは見分けられない (検査が無くても、8787 の取り合いで 1 になる)</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<h2>戻し方</h2>
+	<p><strong>後に入れたものから戻す。</strong>77-A → 76-B → place の順で、place は最後にする。取り込みを取り消して <code>restart</code> すればよい。DB の形・XML・タスクを変えないので、戻すのはソースだけで済む。起動し直しを繰り返している間なら、次の 10 秒で戻したソースが使われる。</p>
+</section>
+
+<section class="ch08" id="ch08">
+	<h1>試験</h1>
+	<h2>今ある動き</h2>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>動き</th><th>守る試験</th></tr></thead>
+		<tbody>
+			<tr><td>サービスの環境変数で、本番として起動する</td><td>無い。写しの根で足す</td></tr>
+			<tr><td><code>backup.ps1</code> が合図なしで控えを取る</td><td>部品の試験だけ。写しの根で足す</td></tr>
+			<tr><td><code>restore.ps1</code> が最後まで進む</td><td><code>restore-ps1.test.mjs</code></td></tr>
+			<tr><td><code>restart</code>・<code>shutdown</code> の応答の表示</td><td><code>server.test.mjs</code> 677 行の付近 (合図なし)。合図ありは、別のファイルに足す (9 章)</td></tr>
+			<tr><td>置き場とポートを渡せば、試験として起動する</td><td><code>maintenance-flow.test.mjs</code></td></tr>
+			<tr><td>CLI が <code>AICHAT_*</code> なしで動く</td><td><code>client-no-defaults</code>・<code>client-usage</code>・<code>cli-rs</code></td></tr>
+			<tr><td>既定の置き場は <code>_data</code>、ポートは 8787</td><td><code>config.test.mjs</code></td></tr>
+			<tr><td><code>purge-test-data --production</code> が動く</td><td>断る側だけある。動く側を写しの根で足す</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<h2>本番に触れない試し方 (写しの根)</h2>
+	<p>根はファイルの場所で決まる。<code>src/</code>・<code>tools/80_ops/</code>・<code>tools/50_run/</code>・<code>tools/40_test/</code> を <code>tmp/</code> の下に写すと、写しの <code>_data</code> が「本番」になる。</p>
+	<div class="callout callout-caution">
+		<p><strong>写しの根でも、8787 は本物である。</strong>起動する試験では、<code>AICHAT_PORT</code> に空きポートを必ず渡す。「試験の置き場 + 8787」の ❌Red を、実際に起動して見てはいけない。検査がまだ無いので、本番の 8787 を横取りする。置き場もポートも渡さない形と、8787 を使う形は、判定の関数だけで確かめる。</p>
+	</div>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>動かす形</th><th>渡すもの</th><th>期待</th></tr></thead>
+		<tbody>
+			<tr><td>サービスと同じ環境変数</td><td><code>AICHAT_MANAGED=winsw</code>、空きポート</td><td>起動する。<code>env</code> は <code>production</code></td></tr>
+			<tr><td><code>start-server.cmd -Production</code></td><td>空きポート</td><td>起動する</td></tr>
+			<tr><td><code>start-server.cmd</code>・合図なしの <code>main.mjs</code></td><td>空きポート</td><td>4 章の文言で止まり、写しの根に <code>_data</code>・<code>_secrets</code> ができない</td></tr>
+			<tr><td><code>backup.ps1 -Kind hourly</code></td><td>合図なし</td><td>取れる</td></tr>
+			<tr><td><code>snapshot.mjs</code>・<code>purge-test-data.mjs --production</code></td><td>合図なし</td><td>動く</td></tr>
+			<tr><td><code>restore.ps1 -Force</code></td><td>空きポート。<strong>環境変数 <code>AICHAT_ADMIN_TOKEN</code> は外す</strong></td><td>最後まで進む</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p><code>restore.ps1</code> は、<code>AICHAT_PORT</code> が無いと 8787 へ知らせを送る (64・142 行)。渡し忘れると、本物の <code>public</code> に停止の案内が出る。</p>
+	<p>写しの根で <code>winsw</code> を渡すと、76-B の見張りも動く。相手は写しの DB なので、本物の <code>public</code> には届かない。</p>
+	<h2>先に書いて ❌Red を見る試験</h2>
+	<ol>
+		<li>比べる部品が、5 章の渡し方の全部で正しい値を返す。</li>
+		<li>無いドライブを渡しても、終わって値を返す。</li>
+		<li>起動してよい組み合わせの 6 行。<code>.git</code> を読めないとき、<code>winsw</code> なら通り、<code>--production</code> なら止まる。関数を直接呼ぶ。</li>
+		<li>写しの根で、空きポートだけを渡した <code>main.mjs</code> が、4 章の文言で止まり、<code>_data</code>・<code>_secrets</code> ができない。終了コードだけでは見ない。</li>
+		<li>写しの根で、<code>store.mjs</code> を直接読むと止まり、DB の接続数が変わらない。</li>
+		<li>写しの根で、<code>migrate()</code> を引数なしで呼ぶと止まり、版も控えも増えない。</li>
+		<li>1 つのプロセスで <code>client-waiters</code> の後に <code>store</code> を流しても、本番役の DB が変わらない (写しの根。<code>bun test</code>、<code>--isolate</code> なし)。</li>
+		<li><code>start-server.cmd -Production</code> の引数が、<code>main.mjs</code> まで届く。</li>
+	</ol>
+	<h2>守りとして足す試験 (初めから通る)</h2>
+	<ol>
+		<li>写しの根で、サービスと同じ環境変数なら起動する。</li>
+		<li>写しの根で、<code>backup.ps1</code> が合図なしで取れる。</li>
+		<li>判定の中で例外が起きても、<code>config.mjs</code> は読める。</li>
+	</ol>
+	<h2>前の案 C・D の扱い</h2>
+	<ul>
+		<li><strong>案 C (試験なら <code>config.mjs</code> が止まる) は使わない。</strong>控えと CLI に響く。同じ場面は、DB を開く所の検査で止められる。</li>
+		<li><strong>案 D (読み込まれた置き場が、渡したものと同じかを確かめる) は広げて入れる。</strong><code>maintenance-handler</code> の試験は <code>MAINTENANCE</code> の印を直接書くので、4 か所の検査では止まらない。置き場を立てる 7 か所 (<code>prepareTestDb</code> と、自分で <code>AICHAT_DATA</code> を立てる 6 本) を 1 つの部品に寄せ、違えば止める。</li>
+	</ul>
+</section>
+
+<section class="ch09" id="ch09">
+	<h1>ほかの作業との関係と、確かめていないこと</h1>
+	<h2>i261227-07 (在席の色) の段 1</h2>
+	<p>別の PC のセッションが、2026-12-27 に枝で実装した (chat の発言 m261227-1h・m261227-1w)。変えたのは、<code>src/server/</code> の <code>config</code>・<code>handlers-archive</code>・<code>presence</code>・<code>server</code>・<code>store</code>・<code>time</code>、<code>src/web/</code> の <code>css/chat.css</code>・<code>index.html</code>・<code>js/activity.js</code>・<code>js/chat.js</code>・<code>js/stale.js</code>、<code>tests/</code> の <code>presence-activity</code>・<code>presence</code>・<code>server</code>・<code>stale</code>・<code>store</code>・<code>web-activity</code>、CHAT-USAGE、設計書である。DB の形と CLI は変えていない。</p>
+	<p>12/27 14:05 の時点では事後レビュー中で、develop には入っていない。枝もリモートに無く、<strong>どの行を変えたかは未確認である。</strong>枝が push されたら、下の表を行の単位で見直す。develop へ入れる時刻は、ai-chat-lite ルームで相談する。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>作るもの</th><th>重なる所</th><th>順</th></tr></thead>
+		<tbody>
+			<tr><td>place</td><td>無い。新しいファイルだけ</td><td>いつ入れてもよい</td></tr>
+			<tr><td>77-A</td><td><code>config.mjs</code> (<code>place.mjs</code> を読む所と、<code>DATA_DIR</code>・<code>IS_TEST</code> の置き換え)。<code>store.mjs</code> の先頭 (<code>mkdirSync</code> の前に数行)。設計書の環境変数の表と起動の手順</td><td>この 3 つは段 1 が develop に入るまで待つ。ほかは待たずに枝で進める (下の一覧)</td></tr>
+			<tr><td>77-A の案 D (<code>tests/helpers/</code>)</td><td><code>presence</code>・<code>server</code>・<code>store</code> の試験が <code>prepareTestDb()</code> を呼んでいる。<code>stale</code> は置き場を使わない</td><td>段 1 の後に入れる</td></tr>
+			<tr><td>76-B</td><td>多い。i261227-02 の計画の 8 章に書いた</td><td>段 1 の後に始める</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>77-A の枝の進め方は次のとおり。どれも、実装の承認をもらってから始める。</p>
+	<ul>
+		<li><strong>先に進めてよい</strong>: <code>place.mjs</code> とその試験、写しの根の試験、<code>main.mjs</code>・<code>migrate.mjs</code>・<code>listen.mjs</code>・<code>start-server</code>・<code>server-probe.mjs</code>・README の分。検査は <code>place.mjs</code> を直接呼び、置き換える前の <code>IS_TEST</code> には頼らない。</li>
+		<li><strong>段 1 が develop に入るまで待つ</strong>: <code>config.mjs</code> の置き換え、<code>store.mjs</code> の先頭の検査、設計書、案 D。同じファイルを両方で変えたまま進めない。待つ間は、<code>store.mjs</code> を直接読む試験 (8 章の 5 と 7) は ❌Red のままになる。</li>
+		<li><code>startServers()</code> は <code>startListening()</code> を呼ぶだけなので、77-A では <code>server.mjs</code> を変えない。</li>
+		<li>案 D では、<code>prepareTestDb()</code> の呼び方を変えない。中身だけを直せば、<code>presence</code>・<code>server</code>・<code>store</code> の試験のファイルは書き換えずに済む。直すのは部品と、自分で置き場を立てる 6 本 (<code>admin-tokens</code>・<code>backup</code>・<code>client-unreachable</code>・<code>maintenance-handler</code>・<code>migrate-msg-id</code>・<code>migrate</code>) で、相手が触る試験は入っていない。</li>
+		<li>合図ありの応答の試験は、相手が触る <code>server.test.mjs</code> に足さず、新しいファイルに書く。</li>
+	</ul>
+	<h2>i261227-01 (複数の PC から使える構造)</h2>
+	<p>計画の「段 1 に入る条件」に、この課題を塞ぐことが入っている。<strong>77-A を、段 1 より先に終える。</strong>同じファイル (<code>main.mjs</code>・<code>migrate.mjs</code>・<code>store.mjs</code>・<code>config.mjs</code>) を触るが、77-A の変更は、ほとんどが先頭の数行なので、競合は小さい見込み。</p>
+	<h2>76-B (控えの警告)</h2>
+	<ul>
+		<li>本番の見分け方は食い違わない。76-B は、<code>winsw</code> で、かつ置き場が「同じ」のときだけ見張る。</li>
+		<li>重なるファイルは <code>main.mjs</code>。77-A は先頭、76-B は <code>takeOver()</code> の後を触る。</li>
+		<li><strong>77-A の失敗でサーバ自身が起動しなくなったときは、76-B は効かない。</strong>見張りもサーバの中にあるため。6 章と 7 章の確かめで守る。</li>
+	</ul>
+	<h2>確かめていないこと</h2>
+	<ul>
+		<li>動いているサービスに、合図が渡っていること (6 章)。</li>
+		<li>実体のパスに直す処理の時間。起動のときに数回だけなので、小さい見込み。</li>
+		<li>権限が無い・切れたネットワークのドライブ・8.3 形式の名前での判定。</li>
+		<li>Mac・Linux での判定。</li>
+		<li><code>bun test</code> で、検査の例外がどう表示されるか。</li>
+		<li>写しの根で <code>restore.ps1</code> が最後まで通ること (写す範囲が足りるか)。</li>
+		<li>この設計の動き全部。まだ作っていない。</li>
+	</ul>
+</section>
+
+</div>
+
+<footer>
+	<div class="inner">
+		<p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
+	</div>
+</footer>
+
+</body>
+</html>
