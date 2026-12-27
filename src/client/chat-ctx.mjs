@@ -2,8 +2,10 @@ import { basename, join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { urlToHttpOptions } from 'node:url';
 import { ROOT, PORT, DEFAULT_ROOM } from '../server/config.mjs';
 import { WAIT_UNITS, DEFAULT_WAIT_SEC, ID_WRAP, ID_PATTERN, OPTIONS, REMOVED, REMOVED_COMMANDS, RETRY_INTERVAL_SEC, RETRY_TIMES, EXIT_UNREACHABLE, FLAGS } from './options.mjs';
+import { decideRoute, isOnceOnly, isServerReply } from './chat-proxy.mjs';
 
 /*
  * 共有する引数の解釈・通信・管理者トークン (i261216-01 で chat.mjs から切り出した)。
@@ -353,46 +355,74 @@ export const retryTimes = RETRY_TIMES[command] ?? RETRY_TIMES.default;
  *
  * 例外は fetch と揃えてある。繋がらないときの code は fetch が err.cause.code、
  * node:http は err.code に入れるため、呼ぶ側は両方を見る。
+ * 例外の sent は、要求を送り終えた後の失敗か。届いているかもしれないことを表す。
+ *
+ * 【プロキシを通すとき (i261227-0a)】
+ * 繋ぐ先がプロキシになり、1 行目が絶対 URI になる。相手の名前は手元で引かない。
+ * 応答が途中で切れたら失敗にする。直接繋ぐときの動きは変えない。
  *
  * @param {string} url 宛先
- * @param {{method?: string, headers?: Record<string, string>, body?: string, timeoutMs?: number}} [init]
- * @returns {Promise<{status: number, ok: boolean, json: any}>}
+ * @param {{method?: string, headers?: Record<string, string>, body?: string, timeoutMs?: number, proxy?: import('./chat-proxy.mjs').Proxy|null}} [init]
+ * @returns {Promise<{status: number, ok: boolean, json: any, parsed: any}>} parsed は、JSON として読めなければ undefined
  */
 export function httpJson(url, init = {}) {
-	const { method = 'GET', headers = {}, body = null, timeoutMs = 0 } = init;
+	const { method = 'GET', headers = {}, body = null, timeoutMs = 0, proxy = null } = init;
 	return new Promise((resolve, reject) => {
 		const target = new URL(url);
 		const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
 
-		const req = send(
-			target,
-			{
-				method,
-				agent: false,
-				headers: {
-					...headers,
-					...(body === null ? {} : { 'Content-Length': Buffer.byteLength(body) }),
-				},
-			},
-			(res) => {
-				const chunks = [];
-				res.on('data', (chunk) => chunks.push(chunk));
-				res.on('end', () => {
-					const text = Buffer.concat(chunks).toString('utf8');
-					let json = {};
-					// 本文が JSON でないことはある (502 の HTML 等)。fetch 版も同じように黙って空にしていた
-					try {
-						json = text ? JSON.parse(text) : {};
-					} catch {
-						json = {};
-					}
-					const status = res.statusCode ?? 0;
-					resolve({ status, ok: status >= 200 && status < 300, json });
-				});
-			}
-		);
+		let sent = false;
+		const fail = (err) => reject(Object.assign(err, { sent }));
 
-		req.on('error', reject);
+		const options = {
+			method,
+			agent: false,
+			headers: {
+				...headers,
+				...(body === null ? {} : { 'Content-Length': Buffer.byteLength(body) }),
+			},
+		};
+		const onResponse = (res) => {
+			const chunks = [];
+			res.on('data', (chunk) => chunks.push(chunk));
+			res.on('end', () => {
+				const text = Buffer.concat(chunks).toString('utf8');
+				let parsed;
+				// 本文が JSON でないことはある (502 の HTML 等)。fetch 版も同じように黙って空にしていた
+				try {
+					parsed = text ? JSON.parse(text) : undefined;
+				} catch {
+					parsed = undefined;
+				}
+				const status = res.statusCode ?? 0;
+				resolve({ status, ok: status >= 200 && status < 300, json: parsed === undefined ? {} : parsed, parsed });
+			});
+			// 応答の途中で切れたとき。プロキシは、長い待ちを先に切ることがある
+			if (proxy) res.on('error', fail);
+		};
+
+		const req = proxy
+			? httpRequest(
+					{
+						...options,
+						host: proxy.host,
+						port: proxy.port,
+						path: `http://${target.host}${target.pathname}${target.search}`,
+						// URL に相手の認証 (user:pass@)があれば、直接繋ぐときと同じに付ける
+						auth: urlToHttpOptions(target).auth,
+						headers: {
+							...options.headers,
+							// Host は相手のまま。プロキシの名前にすると、サーバー側の確かめに落ちる
+							Host: target.host,
+							...(proxy.auth === null ? {} : { 'Proxy-Authorization': proxy.auth }),
+						},
+					},
+					onResponse
+				)
+			: send(target, options, onResponse);
+
+		req.on('finish', () => (sent = true));
+		req.on('error', fail);
 
 		/*
 		 * 待つ長さを渡されたときだけ時間を切る。
@@ -412,6 +442,91 @@ export function httpJson(url, init = {}) {
 }
 
 /**
+ * 相手への道。最初に requireRoute() を呼んだときに決め、あとは使い回す。
+ * @type {import('./chat-proxy.mjs').Route|null}
+ */
+let route = null;
+
+/**
+ * 相手へ直接繋ぐか、プロキシを通すかを決める (i261227-0a)。使えない値なら、ここで止まる。
+ *
+ * 値は、案内に一切出さない (出力が会話の記録に残るため)。
+ */
+export function requireRoute() {
+	if (route) return route;
+
+	route = { kind: 'direct', proxy: null, refused: null };
+	let target = null;
+	try {
+		target = new URL(requireBase());
+	} catch {
+		// 接続先が読めないときの案内は、今までどおり繋ぐ所が出す
+	}
+	// http_proxy は http:// の相手のための変数。https:// の相手は、今までどおり直接繋ぐ
+	if (target?.protocol === 'http:') route = decideRoute(target.hostname, Number(target.port || 80), process.env);
+
+	if (route.kind === 'refused') {
+		console.error(`環境変数 ${route.refused} の値は、プロキシとして使えません。繋がずに終わります。`);
+		console.error('  使える形: http://ホスト:ポート か http://ユーザ:パスワード@ホスト:ポート (https:// と socks5:// は使えません)');
+		console.error('  ユーザとパスワードの記号は、% の符号で書いてください (例: @ は %40、/ は %2F、% は %25)');
+		console.error('  プロキシを通さない相手は、環境変数 no_proxy に書いてください');
+		process.exit(2);
+	}
+
+	// 管理者トークンは暗号の無いまま流れる。プロキシには渡さない
+	if (route.kind === 'proxy' && ['restart', 'shutdown', 'admin'].includes(command)) {
+		console.error(`${command} は、プロキシを通して送れません。送らずに終わります。`);
+		console.error('  管理者トークンが、暗号の無いままプロキシを通るためです。');
+		console.error('  サーバーと同じ PC で、--port <ポート> を付けて実行してください。');
+		process.exit(1);
+	}
+	return route;
+}
+
+/** プロキシを通すか */
+export const isProxied = () => requireRoute().kind === 'proxy';
+
+/** 繋がらないときの案内に添える言葉。足すものが無ければ空 */
+function routeNote() {
+	return { proxy: 'プロキシ経由', no_proxy: 'no_proxy に当たるので直接' }[requireRoute().kind] ?? '';
+}
+
+/**
+ * 決めた道で 1 往復する。繋ぎ直しはしない。
+ *
+ * fromProxy は、プロキシ自身の答えか。true なら、本文は画面に出さない
+ * (プロキシの名前などが入っていることがある)。見分けるのはここだけにする。
+ *
+ * @param {string} path
+ * @param {{method?: string, headers?: Record<string, string>, body?: string, timeoutMs?: number}} [init]
+ */
+export async function exchange(path, init = {}) {
+	const { proxy } = requireRoute();
+	const res = await httpJson(requireBase() + path, { ...init, proxy });
+	return { ...res, fromProxy: proxy !== null && !isServerReply(res.status, res.parsed) };
+}
+
+/** 送ったが届いたか分からないとき。送り直すと同じ発言が 2 件になるので、ここで止まる */
+function stopUnsure(status) {
+	if (status === null) console.error('プロキシとの接続が、応答の前に切れました。届いたか分かりません。');
+	else console.error(`プロキシが応答を待ちきれませんでした (${status})。届いたか分かりません。`);
+	console.error('  送り直す前に、recent で確かめてください');
+	process.exit(1);
+}
+
+/** プロキシが断ったとき。番号だけを出し、本文は出さない */
+function stopByProxy(status) {
+	if (status === 407) {
+		console.error('プロキシが認証を求めています (407)。張り直しても直りません。');
+		console.error('  環境変数 http_proxy の「ユーザ:パスワード@」を確かめてください');
+	} else {
+		console.error(`プロキシが応答しました (${status})。サーバーの応答ではないので、止まります。`);
+		console.error('  環境変数 http_proxy と no_proxy を確かめてください');
+	}
+	process.exit(1);
+}
+
+/**
  * サーバーを呼ぶ。繋がらないときと、メンテナンス中 (503)のときは繋ぎ直す。
  *
  * 出すのは始めの 1 行と、諦めたときの 1 行だけ。黙ると固まったように見えるが、
@@ -422,6 +537,8 @@ export async function call(path, init) {
 	const headers = { ...(init?.headers ?? {}) };
 	if (ACCESS_TOKEN) headers['X-AiChat-Access-Token'] = ACCESS_TOKEN;
 
+	const note = routeNote();
+	const onceOnly = isOnceOnly(init?.method, path);
 	let announced = false;
 	let lastReason = '';
 
@@ -430,12 +547,28 @@ export async function call(path, init) {
 
 		let res;
 		try {
-			res = await httpJson(base + path, { ...init, headers });
+			res = await exchange(path, { ...init, headers });
 		} catch (err) {
-			// node:http は err.code、fetch は err.cause.code に入れる。移したので両方を見る
-			lastReason = `繋がりません (${err?.code ?? err?.cause?.code ?? err?.message ?? err})`;
+			if (isProxied() && err?.sent && onceOnly) stopUnsure(null);
+
+			// node:http は err.code、fetch は err.cause.code に入れる。移したので両方を見る。
+			// message にはプロキシの名前が入ることがあるので、通すときは使わない
+			const code = err?.code ?? err?.cause?.code ?? (isProxied() ? '理由は不明' : err?.message ?? err);
+			lastReason = `繋がりません (${code}${note && `、${note}`})`;
 			if (!announced && retryTimes > 0) {
-				console.error(`サーバーに繋がりません: ${base}`);
+				console.error(`サーバーに繋がりません: ${base}${note && ` (${note})`}`);
+				console.error(`  ${describeRetry()}繋ぎ直します`);
+				announced = true;
+			}
+			continue;
+		}
+
+		if (res.fromProxy) {
+			if (res.status === 504 && onceOnly) stopUnsure(504);
+			if (![502, 503, 504].includes(res.status)) stopByProxy(res.status);
+			lastReason = `プロキシが相手に繋げません (${res.status})`;
+			if (!announced && retryTimes > 0) {
+				console.error(`${lastReason}: ${base}`);
 				console.error(`  ${describeRetry()}繋ぎ直します`);
 				announced = true;
 			}

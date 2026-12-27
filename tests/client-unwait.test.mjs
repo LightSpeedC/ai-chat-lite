@@ -13,6 +13,7 @@
  * 【終了コード】正常 (0) は「最初からいない」と「止められた」だけ。止められなかった・
  * 残っている・止めていない (接続先かルームが違う自分の待受け)は異常 (1)。利用者の指示。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';

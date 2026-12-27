@@ -13,6 +13,7 @@
  * 片付けられた発言を指すことがある。存在を強いると、返信が付いた発言を
  * 片付けられなくなる。画面は指す先が無ければ引用を出さないだけにする。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';

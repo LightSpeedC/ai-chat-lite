@@ -13,6 +13,7 @@
  * 実際にプロセスを立てるのではなく、コマンドラインの一覧を組み立てて渡す。
  * 立てると本数が実行環境に左右され、何度実行しても同じ結果にならない。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
