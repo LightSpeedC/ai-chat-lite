@@ -1,7 +1,9 @@
 //! HTTP/1.1 を手で書く。
 //!
 //! 外部クレートを使わないので、要求の組み立てと応答の読み取りを自前で持つ。
-//! 相手は localhost のサーバー 1 つだけなので、必要なところに絞る。
+//! 相手はこのプロジェクトのサーバーだけなので、必要なところに絞る。
+//! プロキシを通すとき (i261227-0a)だけ、1 行目・ヘッダ・読み終わりの見分けが変わる。
+//! 直接繋ぐときに送るバイト列と読み方は、変えない。
 //!
 //! **`fetch` の轍は踏まない。**node の `fetch` は Windows で 1 往復ごとに
 //! 15 ms ほど待たされる (課題 i260912-02)。ここは生のソケットに書くので、
@@ -14,6 +16,8 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
+
+use crate::proxy::Proxy;
 
 /// 受け取った応答
 #[derive(Debug, Clone, PartialEq)]
@@ -33,12 +37,21 @@ pub struct Request<'a> {
 	pub headers: Vec<(String, String)>,
 	/// 本文。`None` なら付けない
 	pub body: Option<&'a str>,
+	/// 通すプロキシ。`None` なら相手へ直接繋ぐ (i261227-0a)
+	pub via: Option<&'a Proxy>,
 }
 
 /// 要求を 1 つの文字列に組み立てる
 pub fn build_request(req: &Request) -> String {
-	let mut out = format!("{} {} HTTP/1.1\r\n", req.method, req.path);
+	let mut out = match req.via {
+		None => format!("{} {} HTTP/1.1\r\n", req.method, req.path),
+		// プロキシには、どこへ繋ぐかを 1 行目で伝える。Host は相手のまま
+		Some(_) => format!("{} http://{}:{}{} HTTP/1.1\r\n", req.method, req.host, req.port, req.path),
+	};
 	out.push_str(&format!("Host: {}:{}\r\n", req.host, req.port));
+	if let Some(auth) = req.via.and_then(|p| p.auth.as_deref()) {
+		out.push_str(&format!("Proxy-Authorization: {}\r\n", auth));
+	}
 
 	// 読み切る形にする。長さの解釈が要らず、実装が短くなる
 	out.push_str("Connection: close\r\n");
@@ -59,8 +72,8 @@ pub fn build_request(req: &Request) -> String {
 	out
 }
 
-/// 受け取ったバイト列から応答を取り出す
-pub fn parse_response(raw: &[u8]) -> Result<Response, String> {
+/// 状態の番号・ヘッダ・本文のバイト列に分ける
+fn split_head(raw: &[u8]) -> Result<(u16, HashMap<String, String>, &[u8]), String> {
 	// ヘッダと本文の境目は空行
 	let split = find_subslice(raw, b"\r\n\r\n").ok_or_else(|| "ヘッダが閉じていません".to_string())?;
 	let head = std::str::from_utf8(&raw[..split]).map_err(|_| "ヘッダが文字として読めません".to_string())?;
@@ -83,14 +96,17 @@ pub fn parse_response(raw: &[u8]) -> Result<Response, String> {
 		}
 	}
 
-	// 分割して送られていれば繋ぐ。大小は問わない
-	let chunked = header_of(&headers, "transfer-encoding")
-		.map(|v| v.to_ascii_lowercase().contains("chunked"))
-		.unwrap_or(false);
+	Ok((status, headers, body_bytes))
+}
 
-	let body = if chunked {
+/// 受け取ったバイト列から応答を取り出す
+pub fn parse_response(raw: &[u8]) -> Result<Response, String> {
+	let (status, headers, body_bytes) = split_head(raw)?;
+
+	// 分割して送られていれば繋ぐ。大小は問わない
+	let body = if is_chunked(&headers) {
 		decode_chunked(body_bytes)?
-	} else if let Some(len) = header_of(&headers, "content-length").and_then(|v| v.parse::<usize>().ok()) {
+	} else if let Some(len) = content_length(&headers) {
 		// 長さが分かっていればその分だけ。多く届いていても切る
 		body_bytes[..len.min(body_bytes.len())].to_vec()
 	} else {
@@ -147,9 +163,32 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 	haystack.windows(needle.len()).position(|w| w == needle)
 }
 
+/// 往復の失敗。送り終えた後の失敗は、届いているかもしれない
+#[derive(Debug)]
+pub struct SendError {
+	pub error: std::io::Error,
+	/// 要求を送り終えていたか
+	pub sent: bool,
+}
+
 /// 1 往復する。`timeout` は読み書きの上限 (long-poll では長く取る)
-pub fn send(req: &Request, timeout: Option<Duration>) -> std::io::Result<Response> {
-	let mut stream = TcpStream::connect((req.host, req.port))?;
+pub fn send(req: &Request, timeout: Option<Duration>) -> Result<Response, SendError> {
+	let mut stream = open_and_write(req, timeout).map_err(|error| SendError { error, sent: false })?;
+	let raw = match req.via {
+		None => read_to_close(&mut stream),
+		Some(_) => read_to_complete(&mut stream),
+	};
+	raw.and_then(|raw| parse_response(&raw).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+		.map_err(|error| SendError { error, sent: true })
+}
+
+/// 繋いで、要求を送り終える
+fn open_and_write(req: &Request, timeout: Option<Duration>) -> std::io::Result<TcpStream> {
+	let mut stream = match req.via {
+		None => TcpStream::connect((req.host, req.port))?,
+		// 相手の名前は手元で引かない。引くのはプロキシ
+		Some(p) => TcpStream::connect((p.host.as_str(), p.port))?,
+	};
 	stream.set_read_timeout(timeout)?;
 	stream.set_write_timeout(timeout)?;
 	// 小さな要求を分けて送らない。往復のたびに遅延が乗る
@@ -157,11 +196,65 @@ pub fn send(req: &Request, timeout: Option<Duration>) -> std::io::Result<Respons
 
 	stream.write_all(build_request(req).as_bytes())?;
 	stream.flush()?;
+	Ok(stream)
+}
 
+/// 相手が閉じるまで読む
+fn read_to_close(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
 	let mut raw = Vec::new();
 	stream.read_to_end(&mut raw)?;
+	Ok(raw)
+}
 
-	parse_response(&raw).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+/// 応答の終わりまで読む。プロキシを通すときに使う。
+///
+/// プロキシには、`Connection: close` を送っても閉じないものがある。閉じるのを待つと、
+/// 答えが揃っているのに戻らない。逆に、長さに足りないまま閉じられたら失敗にする。
+fn read_to_complete(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
+	let mut raw = Vec::new();
+	let mut buf = [0u8; 16 * 1024];
+	while !is_complete(&raw) {
+		let n = stream.read(&mut buf)?;
+		if n == 0 {
+			// 長さも分割も書かれていなければ、閉じた所が終わり
+			if ends_by_close(&raw) {
+				break;
+			}
+			return Err(std::io::ErrorKind::UnexpectedEof.into());
+		}
+		raw.extend_from_slice(&buf[..n]);
+	}
+	Ok(raw)
+}
+
+/// 応答の終わりまで届いたか。閉じるまで分からない応答は `false`
+fn is_complete(raw: &[u8]) -> bool {
+	let Ok((status, headers, body)) = split_head(raw) else {
+		return false;
+	};
+	if status == 204 || status == 304 {
+		return true;
+	}
+	if is_chunked(&headers) {
+		// 終わりは必ず空行。違うときは、届くたびに頭から繋ぎ直さずに済ませる
+		return body.ends_with(b"\r\n\r\n") && decode_chunked(body).is_ok();
+	}
+	content_length(&headers).is_some_and(|len| body.len() >= len)
+}
+
+/// 長さも分割も書かれておらず、相手が閉じた所を終わりとする応答か
+fn ends_by_close(raw: &[u8]) -> bool {
+	split_head(raw).is_ok_and(|(_, headers, _)| !is_chunked(&headers) && content_length(&headers).is_none())
+}
+
+fn is_chunked(headers: &HashMap<String, String>) -> bool {
+	header_of(headers, "transfer-encoding")
+		.map(|v| v.to_ascii_lowercase().contains("chunked"))
+		.unwrap_or(false)
+}
+
+fn content_length(headers: &HashMap<String, String>) -> Option<usize> {
+	header_of(headers, "content-length").and_then(|v| v.parse::<usize>().ok())
 }
 
 /// ヘッダを大小を無視して引く
@@ -181,6 +274,75 @@ mod tests {
 			port: 8787,
 			headers: vec![],
 			body,
+			via: None,
+		}
+	}
+
+	fn proxy(auth: Option<&str>) -> Proxy {
+		Proxy {
+			host: "proxy.example".to_string(),
+			port: 3128,
+			auth: auth.map(|s| s.to_string()),
+		}
+	}
+
+	#[test]
+	fn プロキシが無ければ1バイトも変わらない() {
+		// 直す前に送っていたものを写した (2026-12-27)
+		let mut r = req("GET", "/api/who?a=1", None);
+		r.headers.push(("X-AiChat-Access-Token".to_string(), "abc".to_string()));
+		assert_eq!(
+			build_request(&r),
+			"GET /api/who?a=1 HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nConnection: close\r\nX-AiChat-Access-Token: abc\r\n\r\n"
+		);
+	}
+
+	#[test]
+	fn プロキシへは絶対URIと認証を送る() {
+		let p = proxy(Some("Basic dXNlcjE6cGFzczE="));
+		let mut r = req("GET", "/api/who?a=1", None);
+		r.host = "server.example";
+		r.via = Some(&p);
+		let text = build_request(&r);
+		let lines: Vec<&str> = text.split("\r\n").collect();
+		assert_eq!(lines[0], "GET http://server.example:8787/api/who?a=1 HTTP/1.1");
+		// Host は相手のまま。プロキシの名前にすると、サーバー側の確かめに落ちる
+		assert_eq!(lines[1], "Host: server.example:8787");
+		assert!(lines.contains(&"Proxy-Authorization: Basic dXNlcjE6cGFzczE="));
+	}
+
+	#[test]
+	fn 認証が無ければ認証のヘッダを付けない() {
+		let p = proxy(None);
+		let mut r = req("GET", "/api/who", None);
+		r.via = Some(&p);
+		assert!(!build_request(&r).to_ascii_lowercase().contains("authorization"));
+	}
+
+	#[test]
+	fn 応答の終わりまで届いたかが分かる() {
+		// 閉じないプロキシがあるので、閉じるのを待たずに終わりを見分ける
+		let done: [&[u8]; 4] = [
+			b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}",
+			b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+			b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+			b"HTTP/1.1 204 No Content\r\n\r\n",
+		];
+		for raw in done {
+			assert!(is_complete(raw), "終わっているのに待つ: {}", String::from_utf8_lossy(raw));
+		}
+		let yet: [&[u8]; 6] = [
+			b"",
+			b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n",
+			b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{}",
+			b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n",
+			// 本文の中の空行を、終わりと取り違えない
+			b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n8\r\n{}\r\n\r\n",
+			// 長さが書かれていなければ、閉じるまで分からない
+			b"HTTP/1.1 200 OK\r\n\r\n{}",
+		];
+		for raw in yet {
+			assert!(!is_complete(raw), "途中なのに終わりと読む: {}", String::from_utf8_lossy(raw));
 		}
 	}
 

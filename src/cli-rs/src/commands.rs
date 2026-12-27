@@ -22,6 +22,8 @@ pub struct WaitOpts {
 	pub with_joins: bool,
 	/// 1 回の long-poll の上限 (定義の max_wait_sec)
 	pub max_wait_sec: i64,
+	/// プロキシを通すときの 1 回の long-poll の上限 (定義の proxy_wait_sec)
+	pub proxy_wait_sec: i64,
 	/// テスト用として動いているか。記録を残すかの判断に使う
 	pub is_test: bool,
 	/// 初めての接続のときに見本へ出す接続先 (`-p 8787` の形)
@@ -136,13 +138,16 @@ pub fn wait(client: &Client, id: &str, room: &str, opts: &WaitOpts) -> Result<()
 	 * pid を添えるのは、走っているかを親が確かめられるようにするため。
 	 */
 	let pid = std::process::id();
+	let proxied = client.route.proxy().is_some();
+	let via = if proxied { "、プロキシ経由" } else { "" };
 	println!(
-		"pid {} で待受け中 (最大 {}、ルーム {}、{}{})",
+		"pid {} で待受け中 (最大 {}、ルーム {}、{}{}{})",
 		pid,
 		label,
 		room,
 		id,
-		if opts.with_joins { "、参加・離脱も" } else { "" }
+		if opts.with_joins { "、参加・離脱も" } else { "" },
+		via
 	);
 
 	let root = std::env::current_dir().unwrap_or_default();
@@ -150,23 +155,27 @@ pub fn wait(client: &Client, id: &str, room: &str, opts: &WaitOpts) -> Result<()
 	log.write(
 		"INFO",
 		&format!(
-			"待受け開始 (最大 {}、ルーム {}、{}、pid {}{})",
+			"待受け開始 (最大 {}、ルーム {}、{}、pid {}{}{})",
 			label,
 			room,
 			id,
 			pid,
-			if opts.with_joins { "、参加・離脱も" } else { "、参加・離脱は除く" }
+			if opts.with_joins { "、参加・離脱も" } else { "、参加・離脱は除く" },
+			via
 		),
 	);
 
 	let mut waited = 0i64;
 	let mut last: Option<Json> = None;
 
+	// プロキシには、答えの無い接続を 60 秒ほどで切るものがある。その前に返るようにする
+	let max_wait_sec = if proxied { opts.proxy_wait_sec } else { opts.max_wait_sec };
+
 	while unlimited || waited < opts.limit_sec {
 		let this = if unlimited {
-			opts.max_wait_sec
+			max_wait_sec
 		} else {
-			opts.max_wait_sec.min(opts.limit_sec - waited)
+			max_wait_sec.min(opts.limit_sec - waited)
 		};
 
 		/*
@@ -286,6 +295,7 @@ pub fn announce_env(client: &Client) {
 	let timeout = Some(std::time::Duration::from_secs(3));
 	let quiet = Client {
 		base: client.base.clone(),
+		route: client.route.clone(),
 		access_token: client.access_token.clone(),
 		admin_token: None,
 		retry_times: 0,

@@ -14,6 +14,7 @@ mod http;
 mod id;
 mod json;
 mod jst;
+mod proxy;
 mod since;
 mod usage;
 mod waiters;
@@ -160,8 +161,9 @@ fn run() -> i32 {
 		}
 	};
 
-	let cli = client::Client {
+	let mut cli = client::Client {
 		base,
+		route: proxy::Route::Direct,
 		access_token: a.option("access-token", Some("a")).map(|s| s.to_string()),
 		admin_token: None,
 		retry_times: def.retry_times(command),
@@ -183,6 +185,31 @@ fn run() -> i32 {
 			Err(code) => return code,
 		}
 	};
+
+	/*
+	 * プロキシを通すかを、最初の 1 往復 (announce_env)より前に決める (i261227-0a)。
+	 *
+	 * 読めない値でも、この PC 宛てと no_proxy に当たる相手には繋がる。
+	 * 値は、案内に一切出さない (出力が会話の記録に残るため)。
+	 */
+	cli.route = match proxy::decide(&cli.base.host, cli.base.port, &proxy::from_env) {
+		Ok(route) => route,
+		Err(proxy::Refused { name }) => {
+			eprintln!("環境変数 {} の値は、プロキシとして使えません。繋がずに終わります。", name);
+			eprintln!("  使える形: http://ホスト:ポート か http://ユーザ:パスワード@ホスト:ポート (https:// と socks5:// は使えません)");
+			eprintln!("  ユーザとパスワードの記号は、% の符号で書いてください (例: @ は %40、/ は %2F、% は %25)");
+			eprintln!("  プロキシを通さない相手は、環境変数 no_proxy に書いてください");
+			return EXIT_USAGE;
+		}
+	};
+
+	// 管理者トークンは暗号の無いまま流れる。プロキシには渡さない
+	if cli.route.proxy().is_some() && ["restart", "shutdown", "admin"].contains(&command) {
+		eprintln!("{} は、プロキシを通して送れません。送らずに終わります。", command);
+		eprintln!("  管理者トークンが、暗号の無いままプロキシを通るためです。");
+		eprintln!("  サーバーと同じ PC で、--port <ポート> を付けて実行してください。");
+		return 1;
+	}
 
 	// サーバーに繋ぐコマンドなら、どちらの環境かを出す
 	commands::announce_env(&cli);
@@ -252,6 +279,7 @@ fn run() -> i32 {
 				limit_sec,
 				with_joins: a.has_flag("with-joins", None),
 				max_wait_sec: def.max_wait_sec,
+				proxy_wait_sec: def.proxy_wait_sec,
 				// テスト用サーバーにはアクセストークンが要る。それを渡していれば試験中とみなす
 				is_test: cli.access_token.is_some(),
 				where_,
@@ -429,6 +457,24 @@ fn run() -> i32 {
 			}
 			1
 		}
+		Err(client::CallError::Proxy { status: 407 }) => {
+			eprintln!("プロキシが認証を求めています (407)。張り直しても直りません。");
+			eprintln!("  環境変数 http_proxy の「ユーザ:パスワード@」を確かめてください");
+			1
+		}
+		Err(client::CallError::Proxy { status }) => {
+			eprintln!("プロキシが応答しました ({})。サーバーの応答ではないので、止まります。", status);
+			eprintln!("  環境変数 http_proxy と no_proxy を確かめてください");
+			1
+		}
+		Err(client::CallError::Unsure { status }) => {
+			match status {
+				Some(status) => eprintln!("プロキシが応答を待ちきれませんでした ({})。届いたか分かりません。", status),
+				None => eprintln!("プロキシとの接続が、応答の前に切れました。届いたか分かりません。"),
+			}
+			eprintln!("  送り直す前に、recent で確かめてください");
+			1
+		}
 		Err(client::CallError::Unreachable { reason }) => {
 			eprintln!("諦めました: {}", reason);
 			if cli.retry_times > 0 {
@@ -490,6 +536,7 @@ fn admin_client(cli: &client::Client, a: &Args) -> Result<client::Client, i32> {
 	match find_admin_token(a, &cli.base) {
 		Some(token) => Ok(client::Client {
 			base: cli.base.clone(),
+			route: cli.route.clone(),
 			access_token: cli.access_token.clone(),
 			admin_token: Some(token),
 			retry_times: cli.retry_times,

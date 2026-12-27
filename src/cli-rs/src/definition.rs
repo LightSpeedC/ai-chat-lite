@@ -15,7 +15,7 @@ use crate::json::{self, Json};
 ///
 /// 形が変わったら、ここと `tests/cli-rs.test.mjs` の期待値も上げる。
 /// 上げ忘れたまま動くと、古い形を新しい形として読んでしまう。
-pub const EXPECTED_SCHEMA: i64 = 5;
+pub const EXPECTED_SCHEMA: i64 = 6;
 
 const RAW: &str = include_str!("../cli-options.json");
 
@@ -85,6 +85,8 @@ pub struct Definition {
 	pub default_room: String,
 	pub default_port: i64,
 	pub max_wait_sec: i64,
+	/// プロキシを通すときの 1 回の poll の長さ (i261227-0a)
+	pub proxy_wait_sec: i64,
 	pub default_wait_sec: i64,
 	pub retry_interval_sec: i64,
 	pub retry_times: Vec<(String, i64)>,
@@ -174,6 +176,7 @@ impl Definition {
 			default_room: take_str(&root, "default_room")?,
 			default_port: take_i64(&root, "default_port")?,
 			max_wait_sec: take_i64(&root, "max_wait_sec")?,
+			proxy_wait_sec: take_i64(&root, "proxy_wait_sec")?,
 			default_wait_sec: take_i64(&root, "default_wait_sec")?,
 			retry_interval_sec: take_i64(&root, "retry_interval_sec")?,
 			retry_times,
@@ -275,6 +278,7 @@ mod tests {
 		assert_eq!(def.default_port, 8787);
 		assert_eq!(def.default_room, "public");
 		assert_eq!(def.max_wait_sec, 240);
+		assert_eq!(def.proxy_wait_sec, 50);
 		assert_eq!(def.default_wait_sec, 12 * 3600);
 		assert_eq!(def.exit_unreachable, 3);
 		assert_eq!(def.retry_interval_sec, 10);
