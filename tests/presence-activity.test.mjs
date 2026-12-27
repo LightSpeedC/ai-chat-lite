@@ -117,8 +117,9 @@ async function openEvents(id) {
 	};
 }
 
+/** 条件が揃うまで待つ。ほかの試験と並べて流すと遅れるので、上限は長めの 10 秒にする */
 async function until(check, message) {
-	for (let i = 0; i < 200; i++) {
+	for (let i = 0; i < 1000; i++) {
 		if (check()) return;
 		await sleep(10);
 	}
@@ -399,11 +400,16 @@ describe('待たない poll (wait=0)', () => {
 	test('間を空けて繰り返しても、戻りの記録が増えない', async () => {
 		const id = 'test-peek';
 		await goOffline(id);
+		// 今日の分を読み終え、受け取った印を消す。残すと 10 分は作業中になり、
+		// 一度もオフラインに落ちないまま「増えない」が通る
+		await poll(id, 0);
+		presence.clearWorking(id);
 		for (let i = 0; i < 3; i++) {
 			await poll(id, 0);
 			sweepAt(0);
 			sweepAt(120 * SEC); // 次に見に来るまで 90 秒より長く空く
 		}
+		assert.equal(leaves(id).length, 4, '前提: 毎回オフラインに落ちている (初めの 1 件と 3 回分)');
 		assert.equal(returns(id).length, 0);
 	});
 
@@ -502,6 +508,44 @@ describe('起動した直後', () => {
 		// 印の期限 (発言から 10 分) が、起動から 10 分より先に来た場合
 		sweepOffline({ now: Date.now() + 9 * MIN, startedAt: Date.now(), workingMs: 8 * MIN });
 		assert.equal(leaves(bySay).length, 1);
+	});
+
+	/*
+	 * 本番の見回りは引数を渡さない。上の試験はどれも起動の時刻を渡しているので、
+	 * 既定値が壊れても気づけない。ここだけは渡さずに確かめる。
+	 */
+	test('起動の時刻を渡さない見回り (本番と同じ呼び方)でも、抑えが効く', async () => {
+		const absent = 'test-boot-default-absent';
+		const joined = 'test-boot-default-joined';
+		store.joinConnector(absent, 'ai');
+		await post('/api/join', { connector_id: joined, connector_role: 'ai' });
+
+		sweepOffline();
+		sweepOffline({ now: Date.now() + 120 * SEC });
+		assert.equal(leaves(absent).length, 0, '繋いでいない相手を記録した');
+		assert.equal(leaves(joined).length, 1, '繋いだ相手を記録していない');
+	});
+
+	test('起動の時刻は、受け付けを始めた時刻にする (メンテナンスが長引いた後も抑えが効く)', async () => {
+		// メンテナンス中は、プロセスが起きてから受け付けを始めるまでに時間が空く。
+		// プロセスの起動から数えると、10 分を超えたところで抑えが切れる
+		const HOUR = 60 * MIN;
+		const realNow = Date.now;
+		await stopServers(servers);
+		Date.now = () => realNow() + HOUR;
+		try {
+			servers = await startServers(0, ['127.0.0.1']);
+		} finally {
+			Date.now = realNow;
+		}
+		base = `http://127.0.0.1:${servers[0].address().port}`;
+
+		const id = 'test-boot-late';
+		store.joinConnector(id, 'ai');
+		store.setLastActiveAt(id, jstBefore(-HOUR));
+		sweepOffline({ now: Date.now() + HOUR });
+		sweepOffline({ now: Date.now() + HOUR + 120 * SEC });
+		assert.equal(leaves(id).length, 0, '受け付けを始めた直後なのに記録した');
 	});
 
 	test('改名しても、繋いだことは引き継ぐ', async () => {

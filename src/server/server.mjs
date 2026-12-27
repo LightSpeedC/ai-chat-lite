@@ -293,7 +293,8 @@ async function handlePoll(req, res, url) {
 	let counted = false;
 	if (connectorId) {
 		touchConnector(connectorId);
-		// 待ち始める前に積む。後に積むと、出入りでも起きる待受けが、自分の戻りで起きる
+		// 待ち始める前に積む。待ち終えてからでは、戻った時刻が記録とずれる。
+		// 出入りでも起きる待受け (--with-joins)は、自分の戻りの行も受け取って、すぐに返る
 		if (waitSec > 0) onAttached(connectorId);
 		addConnection(connectorId);
 		counted = true;

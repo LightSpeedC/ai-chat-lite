@@ -8,27 +8,6 @@
 /** 画面に出さない種類。参加・離脱・オフライン・戻りは、どれもこの 2 つのどちらかになる */
 const HIDDEN_KINDS = ['join', 'leave'];
 
-/** かつて、参加・離脱の行を画面に出しておいた長さ。今は新しさによらず出さない */
-export const SYSTEM_KEEP_MS = 12 * 3600 * 1000;
-
-/** JST は UTC より 9 時間進んでいる。日本標準時に夏時間は無いので常に固定 */
-const JST_OFFSET_MS = 9 * 3600 * 1000;
-
-/**
- * 指定ミリ秒前の JST を、サーバーと同じ書式 (yyyy/mm/dd hh:mm:ss.mmm)で返す。
- *
- * 文字列のまま比べられるので、Date のパース (ブラウザのタイムゾーン依存)を挟まない。
- * 固定長で辞書順と時系列順が一致するため、比較演算子がそのまま使える。
- * サーバー側の time.mjs と同じ形を作っている。
- */
-export function jstBefore(ms, now = Date.now()) {
-	return new Date(now + JST_OFFSET_MS - ms)
-		.toISOString()
-		.slice(0, 23)
-		.replace('T', ' ')
-		.replaceAll('-', '/');
-}
-
 /**
  * 画面に出さない、参加・離脱の行かどうか。
  *
