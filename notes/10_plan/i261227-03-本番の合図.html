@@ -355,7 +355,7 @@ footer a {
 		<thead><tr><th>番号</th><th>問い</th><th>A (推奨)</th><th>B</th></tr></thead>
 		<tbody>
 			<tr><td class="nowrap">82</td><td><code>start-server.cmd</code> をそのまま動かしたとき</td><td>止まって使い方を出し、サービスの代わりのときだけ <code>-Production</code> を付ける。今は「開発用」と書いてあるのに本番が起動するため。README の手順と、これまでの打ち方は変わる</td><td>今までどおり本番として起動し、名前と説明だけを「本番の代わり」に直す。開発のつもりで動かすと、サービスが止まっている間は本番の DB を開く穴が残る</td></tr>
-			<tr><td class="nowrap">83</td><td>作る順と、本番の再起動</td><td>place → 76-B → 77-A の順に別々に取り込み、再起動は 1 回にまとめる。待受けが切れるのが 1 回で済む。76-B は i261227-07 の段 1 を待つが、place と、77-A の枝での作業は待たずに進められる。不具合が出たとき、どちらが原因かを切り分ける手間がある</td><td>place → 77-A を先に取り込んで反映し、76-B は i261227-07 の段 1 の後に反映する。穴は早く塞がるが、再起動は 2 回になり、77-A で控えが止まっても警告が無い</td></tr>
+			<tr><td class="nowrap">83</td><td>作る順と、本番の再起動</td><td>place → 76-B → 77-A の順に別々に取り込み、再起動は 1 回にまとめる。待受けが切れるのが 1 回で済む。76-B と、77-A のうち <code>config.mjs</code>・<code>store.mjs</code> の分は、i261227-07 の段 1 を待つ。place と、77-A の残りは、待たずに枝で進められる。不具合が出たとき、どちらが原因かを切り分ける手間がある</td><td>place → 77-A を先に取り込んで反映し、76-B は i261227-07 の段 1 の後に反映する。再起動は 2 回になり、77-A で控えが止まっても警告が無い。77-A も <code>config.mjs</code>・<code>store.mjs</code> の分は段 1 を待つので、早くなるのは、76-B を作る間の分だけである</td></tr>
 		</tbody>
 	</table>
 	</div>
@@ -526,9 +526,30 @@ footer a {
 		<li>判定の中の失敗は、全部受け止める。</li>
 		<li>「判定が失敗しても <code>config.mjs</code> は読める」を試験で守る。</li>
 		<li><code>place.mjs</code> は最初に取り込み、戻すときは最後にする。</li>
-		<li><strong>取り込みは正時を避ける。</strong>控えは develop のソースで動く。毎時は 0 分、毎日・毎週・毎月は 00:01〜00:03 に始まる。</li>
-		<li>反映の後、次の正時を待たずに、毎時のタスクを 1 回動かして確かめる。</li>
 	</ul>
+	<h2>控えを守る取り込みの手順</h2>
+	<p>控えのタスクは、動くたびに develop のソースを読む。<strong><code>src/server/</code> の <code>config</code>・<code>time</code>・<code>backup</code>・<code>maintenance</code>・<code>log</code> の 5 つと <code>tools/80_ops/</code> への変更は、サーバの再起動を待たず、取り込んだ時点から控えに効く。</strong>place・76-B・77-A だけでなく、i261227-07 の段 1 の取り込みにも、この手順を使う。</p>
+	<div class="tablewrap">
+	<table>
+		<thead><tr><th>読む側</th><th><code>config.mjs</code> から</th><th><code>time.mjs</code> から</th><th>ほか</th></tr></thead>
+		<tbody>
+			<tr><td><code>tools/80_ops/backup.mjs</code></td><td><code>ROOT</code>・<code>DB_PATH</code></td><td>—</td><td><code>src/server/backup.mjs</code> の 9 つ (<code>vacuumInto</code>・<code>acquireWithWait</code>・<code>keepOf</code> など)</td></tr>
+			<tr><td><code>src/server/backup.mjs</code></td><td><code>DATA_DIR</code>・<code>DB_PATH</code></td><td><code>nowJst</code></td><td><code>maintenance.mjs</code> の <code>MAINTENANCE_FILE</code></td></tr>
+			<tr><td><code>src/server/maintenance.mjs</code></td><td><code>DATA_DIR</code></td><td>—</td><td><code>log.mjs</code> の <code>log</code></td></tr>
+			<tr><td><code>src/server/log.mjs</code></td><td>—</td><td><code>nowJst</code></td><td>—</td></tr>
+			<tr><td><code>src/server/config.mjs</code></td><td>—</td><td><code>nowJst</code></td><td>—</td></tr>
+		</tbody>
+	</table>
+	</div>
+	<p>控えが頼る名前は、<code>config.mjs</code> の <code>ROOT</code>・<code>DATA_DIR</code>・<code>DB_PATH</code> と、<code>time.mjs</code> の <code>nowJst</code> の 4 つである。控えのファイル名の日時も <code>nowJst</code> から作る。</p>
+	<ol>
+		<li><strong>取り込みの前</strong>: 枝で <code>tests/backup.test.mjs</code> と <code>tests/config.test.mjs</code> が通っている。上の 4 つの名前が消えず、意味も変わっていない。5 つのファイルに、新しい import が増えていないか、増えたなら読むだけで済むものかを見る (<code>store.mjs</code> を読むと、DB を開いてしまう)。</li>
+		<li><strong>もう 1 つの確かめ</strong>: <code>backup.test.mjs</code> は、タスクが使う <code>tools/80_ops/backup.mjs</code> を起動しない。枝の worktree で、<code>AICHAT_DATA</code> に試験の DB の置き場を、出力先に <code>tmp/</code> の下を渡して 1 回流し、終了コード 0 と、<code>src=</code> の行が試験の DB を指すことを見る (12/27 に develop のソースで試し、このとおり動いた)。</li>
+		<li><strong>時刻</strong>: 毎時 0 分と、00:01〜00:03 の前後を避ける。</li>
+		<li><strong>直後</strong>: 次の正時を待たずに、毎時のタスクを手で 1 回動かす。タスクの結果が 0、<code>_backup/hourly/</code> に新しい 1 本、<code>logs/</code> の毎時の控えのログに「取得」の 1 行、の 3 つを見る。8 世代を保つので、<strong>いちばん古い 1 本が消え、全体の本数は 8 のまま増えない。</strong></li>
+		<li><strong>だめだったとき</strong>: 取り込みを戻し (<code>git revert</code>)、もう 1 回動かして、同じ 3 つを確かめる。</li>
+	</ol>
+	<p>失敗はタスクの結果に出る。<code>run-hidden.vbs</code> が <code>backup.ps1</code> の終了コードをそのまま返し、<code>backup.ps1</code> は取れなかったときに 0 以外で終わる (コードから)。</p>
 	<h2>サービス</h2>
 	<ul>
 		<li>WinSW 2.12.0 は、<code>restart</code> のたびに自分自身も起動し直している (12/16 の <code>restart</code> の後の記録に「Starting WinSW in service mode」がある)。合図は 2026-08-30 から XML にあるので、今のサービスには渡っている見込み。</li>
@@ -542,9 +563,9 @@ footer a {
 	<h2>順 (83-A)</h2>
 	<ol>
 		<li><code>place.mjs</code> とその試験だけを取り込む。まだ誰も使わないので、動きは変わらない。i261227-07 の段 1 を待たなくてよい。</li>
-		<li>77-A を <code>_wt/</code> の枝で作る。試験を先に書く → <code>config.mjs</code> の判定を置き換える → 検査を 4 か所に入れる → 起動の道具と資料を直す。これも段 1 を待たずに始められる。</li>
+		<li>77-A を <code>_wt/</code> の枝で作る。試験を先に書く → <code>config.mjs</code> の判定を置き換える → 検査を 4 か所に入れる → 起動の道具と資料を直す。<strong><code>config.mjs</code> と <code>store.mjs</code> の分だけは、i261227-07 の段 1 が develop に入るまで待つ</strong> (9 章)。</li>
 		<li>i261227-07 の段 1 が入った後に、76-B を作って取り込む。</li>
-		<li>77-A の枝に develop を取り込み、レビューと試験を通す。正時を避け、i261227-07 の側と時刻を相談して、develop へ取り込む。</li>
+		<li>77-A の枝に develop を取り込み、残りの <code>config.mjs</code>・<code>store.mjs</code> の分を作る。レビューと試験を通し、6 章の手順で develop へ取り込む。</li>
 		<li><strong>すぐに <code>restart</code> する。</strong>間が空くと、落ちたときに、確かめていない形で起動する。</li>
 		<li>下の表で確かめる。</li>
 	</ol>
@@ -640,23 +661,28 @@ footer a {
 <section class="ch09" id="ch09">
 	<h1>ほかの作業との関係と、確かめていないこと</h1>
 	<h2>i261227-07 (在席の色) の段 1</h2>
-	<p>別の PC のセッションが、2026-12-27 に枝で実装を始めた (chat の発言 m261227-1h)。触るのは、<code>src/server/</code> の <code>presence</code>・<code>server</code>・<code>store</code>・<code>hub</code>、<code>src/web/</code> の js・css・<code>index.html</code>、<code>tests/</code> の <code>presence</code>・<code>server</code>・<code>stale</code> と新しい試験、CHAT-USAGE、設計書である。DB の形・CLI・<code>tools/80_ops/</code>・i261227-02〜06 は触らない。develop へ入れる時刻は、ai-chat-lite ルームで相談する。</p>
+	<p>別の PC のセッションが、2026-12-27 に枝で実装した (chat の発言 m261227-1h・m261227-1w)。変えたのは、<code>src/server/</code> の <code>config</code>・<code>handlers-archive</code>・<code>presence</code>・<code>server</code>・<code>store</code>・<code>time</code>、<code>src/web/</code> の <code>css/chat.css</code>・<code>index.html</code>・<code>js/activity.js</code>・<code>js/chat.js</code>・<code>js/stale.js</code>、<code>tests/</code> の <code>presence-activity</code>・<code>presence</code>・<code>server</code>・<code>stale</code>・<code>store</code>・<code>web-activity</code>、CHAT-USAGE、設計書である。DB の形と CLI は変えていない。</p>
+	<p>12/27 14:05 の時点では事後レビュー中で、develop には入っていない。枝もリモートに無く、<strong>どの行を変えたかは未確認である。</strong>枝が push されたら、下の表を行の単位で見直す。develop へ入れる時刻は、ai-chat-lite ルームで相談する。</p>
 	<div class="tablewrap">
 	<table>
 		<thead><tr><th>作るもの</th><th>重なる所</th><th>順</th></tr></thead>
 		<tbody>
 			<tr><td>place</td><td>無い。新しいファイルだけ</td><td>いつ入れてもよい</td></tr>
-			<tr><td>77-A</td><td><code>store.mjs</code> の先頭 (<code>mkdirSync</code> の前に数行)。設計書の環境変数の表と起動の手順</td><td>枝での作業は待たない。取り込みは時刻を相談し、後になる側が develop を取り込んで試験を流し直す</td></tr>
-			<tr><td>77-A の案 D (<code>tests/helpers/</code>)</td><td><code>presence</code>・<code>server</code> の試験が <code>prepareTestDb()</code> を呼んでいる。<code>stale</code> は置き場を使わない</td><td>段 1 の後に入れる</td></tr>
+			<tr><td>77-A</td><td><code>config.mjs</code> (<code>place.mjs</code> を読む所と、<code>DATA_DIR</code>・<code>IS_TEST</code> の置き換え)。<code>store.mjs</code> の先頭 (<code>mkdirSync</code> の前に数行)。設計書の環境変数の表と起動の手順</td><td>この 3 つは段 1 が develop に入るまで待つ。ほかは待たずに枝で進める (下の一覧)</td></tr>
+			<tr><td>77-A の案 D (<code>tests/helpers/</code>)</td><td><code>presence</code>・<code>server</code>・<code>store</code> の試験が <code>prepareTestDb()</code> を呼んでいる。<code>stale</code> は置き場を使わない</td><td>段 1 の後に入れる</td></tr>
 			<tr><td>76-B</td><td>多い。i261227-02 の計画の 8 章に書いた</td><td>段 1 の後に始める</td></tr>
 		</tbody>
 	</table>
 	</div>
+	<p>77-A の枝の進め方は次のとおり。どれも、実装の承認をもらってから始める。</p>
 	<ul>
-		<li><code>main.mjs</code>・<code>config.mjs</code>・<code>migrate.mjs</code>・<code>listen.mjs</code>・<code>start-server</code>・README は重ならない。<code>startServers()</code> は <code>startListening()</code> を呼ぶだけなので、77-A では <code>server.mjs</code> を変えない。</li>
-		<li>案 D では、<code>prepareTestDb()</code> の呼び方を変えない。中身だけを直せば、<code>presence</code>・<code>server</code> の試験のファイルは書き換えずに済む。直すのは部品と、自分で置き場を立てる 6 本 (<code>admin-tokens</code>・<code>backup</code>・<code>client-unreachable</code>・<code>maintenance-handler</code>・<code>migrate-msg-id</code>・<code>migrate</code>) で、相手が触る試験は入っていない。</li>
+		<li><strong>先に進めてよい</strong>: <code>place.mjs</code> とその試験、写しの根の試験、<code>main.mjs</code>・<code>migrate.mjs</code>・<code>listen.mjs</code>・<code>start-server</code>・<code>server-probe.mjs</code>・README の分。検査は <code>place.mjs</code> を直接呼び、置き換える前の <code>IS_TEST</code> には頼らない。</li>
+		<li><strong>段 1 が develop に入るまで待つ</strong>: <code>config.mjs</code> の置き換え、<code>store.mjs</code> の先頭の検査、設計書、案 D。同じファイルを両方で変えたまま進めない。待つ間は、<code>store.mjs</code> を直接読む試験 (8 章の 5 と 7) は ❌Red のままになる。</li>
+		<li><code>startServers()</code> は <code>startListening()</code> を呼ぶだけなので、77-A では <code>server.mjs</code> を変えない。</li>
+		<li>案 D では、<code>prepareTestDb()</code> の呼び方を変えない。中身だけを直せば、<code>presence</code>・<code>server</code>・<code>store</code> の試験のファイルは書き換えずに済む。直すのは部品と、自分で置き場を立てる 6 本 (<code>admin-tokens</code>・<code>backup</code>・<code>client-unreachable</code>・<code>maintenance-handler</code>・<code>migrate-msg-id</code>・<code>migrate</code>) で、相手が触る試験は入っていない。</li>
 		<li>合図ありの応答の試験は、相手が触る <code>server.test.mjs</code> に足さず、新しいファイルに書く。</li>
-	</ul>	<h2>i261227-01 (複数の PC から使える構造)</h2>
+	</ul>
+	<h2>i261227-01 (複数の PC から使える構造)</h2>
 	<p>計画の「段 1 に入る条件」に、この課題を塞ぐことが入っている。<strong>77-A を、段 1 より先に終える。</strong>同じファイル (<code>main.mjs</code>・<code>migrate.mjs</code>・<code>store.mjs</code>・<code>config.mjs</code>) を触るが、77-A の変更は、ほとんどが先頭の数行なので、競合は小さい見込み。</p>
 	<h2>76-B (控えの警告)</h2>
 	<ul>
