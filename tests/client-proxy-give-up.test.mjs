@@ -14,8 +14,9 @@ import {
 useDataDir();
 
 /**
- * 諦めるまで粘る試験。Rust 版は本当に 60 秒待つので、3 本に絞る。
- * 503・504・途中で切れたときの Rust 版は、client.rs の中の試験が待たずに見る。
+ * 諦めるまで粘る試験。Rust 版は本当に 60 秒待つので、数を絞る。
+ * 503・504・途中で切れたときの Rust 版は、Rust の中の試験
+ * (src/cli-rs/src/client/proxy_tests.rs)が待たずに見る。
  */
 function giveUpGroup(cli) {
 	describe(`${cli.name}: 諦めるまで粘るとき`, { skip: cli.skip, concurrency: 8 }, () => {

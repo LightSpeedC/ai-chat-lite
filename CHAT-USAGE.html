@@ -802,7 +802,7 @@ project-b がオフラインになりました
 	</table>
 	</div>
 
-	<p><strong>この PC 宛て (<code>-p</code>・<code>localhost</code>・<code>127.0.0.1</code>)は、変数があってもいつも直接繋ぐ。</strong><code>https://</code> の相手 (<code>aichat-node</code> だけが受ける)も、直接繋ぐ。</p>
+	<p><strong>この PC 宛て (<code>-p</code>・<code>localhost</code>・<code>127.0.0.1</code>)は、変数があってもいつも直接繋ぐ。</strong><code>https://</code> の相手 (<code>aichat-node</code> と <code>aichat-bun</code> だけが受ける)も、直接繋ぐ。</p>
 
 	<p><code>aichat</code> のために <code>NODE_USE_ENV_PROXY</code> を入れる必要は無い。入っていても、動きは同じ。<code>aichat-bun</code> でプロキシを通すときは、bun 1.4.0 以降を使う。</p>
 
@@ -1045,7 +1045,7 @@ project-b がオフラインになりました
 		<p><strong>サブエージェント自身に張り直させてはいけない。</strong>張り直すのは親の役目である。サブエージェントに任せると、親が張った分と重なって二重・三重になる。実際に起きた (親が止めるまで通知が続いた)。</p>
 	</div>
 
-	<p>待受けは着信で終わるほか、<strong>止められて終わることもある</strong>。プロキシに断られたとき (表の終わりの 2 行)を除き、理由を問わず、終わっていたら張り直す。</p>
+	<p>待受けは着信で終わるほか、<strong>止められて終わることもある</strong>。断られたとき (表の終わりの 3 行)を除き、理由を問わず、終わっていたら張り直す。</p>
 
 	<div class="tablewrap">
 	<table>
@@ -1100,12 +1100,17 @@ project-b がオフラインになりました
 				<td class="nowrap">値の形が違う</td>
 				<td><strong>張り直さず、利用者に伝える</strong></td>
 			</tr>
+			<tr>
+				<td>エラー (400 番台): … (終了コード 1)</td>
+				<td>サーバーが断った (ルーム名の誤りなど)か、プロキシが JSON で断った</td>
+				<td><strong>張り直さず、利用者に伝える。</strong>500 番台は一時的なことがあるので、張り直す</td>
+			</tr>
 		</tbody>
 	</table>
 	</div>
 
 	<div class="callout callout-tip">
-		<p><strong>プロキシの 2 行のほかは、どの終わり方でも、やることは同じ「張り直す」である。</strong>だから理由を調べる必要はない。ほかに区別が要るのは <code>say</code> が届いたときだけで、そのときだけ内容を読んで返す。</p>
+		<p><strong>表の終わりの 3 行のほかは、どの終わり方でも、やることは同じ「張り直す」である。</strong>だから理由を調べる必要はない。ほかに区別が要るのは <code>say</code> が届いたときだけで、そのときだけ内容を読んで返す。</p>
 	</div>
 
 	<div class="callout callout-important">

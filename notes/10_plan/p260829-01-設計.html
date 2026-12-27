@@ -2247,12 +2247,15 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
     server/maintenance-handler.mjs … メンテナンス中の受け口。DB を触らない
     client/chat.mjs                … CLI クライアント (AI・人間 共用)。入口と基本のコマンド
     client/chat-ctx.mjs            … 引数の解釈・通信・管理者トークン。ほかの chat 系が import する
+    client/chat-proxy.mjs          … HTTP プロキシを通すかの判断と、プロキシの応答の見分け
     client/chat-waiters.mjs        … waiters・unwait (走っている待受けを数える・止める)
     client/chat-usage.mjs          … 使い方の表示
     client/chat-archive.mjs        … archive・rename・restore・archives と確認の入力
     client/options.mjs             … コマンドとオプションの定義。2 本の CLI の出どころ
     client/since-parse.mjs         … recent の --since / --before の日時を読む
     client/waiters-pick.mjs        … 走っている待受けの読み取りと、止めてよいものの分け方
+    client/proc-list.mjs           … 走っているプロセスの一覧を取る
+    client/positions.mjs           … 読んだ位置の整形。待受けの記録にだけ使う
     web/index.html                 … チャット画面
     web/css/chat.css
     web/js/chat.js                 … SSE 受信・送信・参加者一覧の描画
@@ -2324,6 +2327,12 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
 				<td class="nowrap">サーバー<br>CLI</td>
 				<td class="nowrap"><code>8787</code></td>
 				<td>待ち受けポート。塞がっているときに変える。<strong>CLI は接続先には使わない</strong>(node 版が、案内文に出す既定の値としてだけ読む)</td>
+			</tr>
+			<tr>
+				<td class="nowrap"><code>AICHAT_ALLOWED_HOSTS</code></td>
+				<td class="nowrap">サーバー</td>
+				<td class="nowrap">なし</td>
+				<td>IP・ホスト名のほかに通す <code>Host</code> の名前 (カンマ区切り)。ドメイン名で公開するときに渡す</td>
 			</tr>
 			<tr>
 				<td class="nowrap"><code>AICHAT_ADMIN_TOKEN</code></td>
