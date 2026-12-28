@@ -307,7 +307,7 @@ footer a {
 	<div class="inner">
 		<h1>計画: 控えが止まったら警告する (i261227-02)</h1>
 		<p class="lead">本番の DB の控えが増えなくなったら、サーバがログ・画面・public で知らせる</p>
-		<p class="date">📅 作成: 2026-12-27 / 更新: 2026-12-27</p>
+		<p class="date">📅 作成: 2026-12-27 / 更新: 2026-12-29</p>
 	</div>
 </div>
 
@@ -316,7 +316,7 @@ footer a {
 <p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
 
 <p>課題 i261227-02 の決定 76-B の計画である。対象は <code>src/server/</code> と <code>src/web/</code>。読むのは <code>_backup/</code> のファイル名、書くのはログ・画面・<code>public</code> の発言。DB の形・CLI・控えのタスクは変えない。</p>
-<p><strong>計画の段階で、実装の承認はまだ無い。</strong>決めること 2 つ (80・81) も答え待ちである。</p>
+<p><strong>計画の段階で、実装の承認はまだ無い。</strong>80 と 81 は決まった (2 章)。</p>
 <p>「推測」「確かめていない」と書いたもの以外は、2026-12-27 にコードを読むか測って確かめた。行番号も、その日の develop のもの。</p>
 
 <section class="toc md-skip">
@@ -339,7 +339,9 @@ footer a {
 		<li>サーバの中に見張り (<code>src/server/backup-watch.mjs</code>、新規) を 1 つ置く。5 分ごとに <code>_backup/</code> のファイル名を見る。</li>
 		<li>最新の控えが 3 時間より古く、かつサーバが 90 分以上続けて動いていたら「古い」とする。最新が 24 時間より古いときは、30 分以上でよい。</li>
 		<li>「古い」の間、画面の上に帯を出す。ログは、変わったときと、1 日 1 回だけ書く。</li>
-		<li><code>public</code> へは 1 日 1 回。人間が画面から発言したか、画面を開いたときに出す。その日に手がかりが無く、24 時間より古ければ、18:00 以降に出す。</li>
+		<li>「古い」の間に、チャットの画面に focus が来たら、dialog で知らせる (80-D)。閉じたら、その日はもう出さない。</li>
+		<li><code>public</code> へは 1 日 1 回。その日の最初の dialog と一緒に出す。その日に focus が一度も来ず、24 時間より古ければ、18:00 以降に出す。</li>
+		<li>毎日・毎週・毎月の控えも別々に見る (81-A)。毎日は 3 日、毎週は 10 日、毎月は 35 日。ログと画面の帯だけに出す。</li>
 		<li>その日に出したかは、<code>public</code> の発言そのものを引いて確かめる。DB の版は上げない。</li>
 		<li>本番のサービスとして動いているときだけ見張る。</li>
 	</ul>
@@ -348,19 +350,13 @@ footer a {
 
 <section class="ch02" id="ch02">
 	<h1>決めること</h1>
-	<p>80 と 81 が答え待ちである。以下の章は、どちらも A の場合で書く。</p>
-	<div class="tablewrap">
-	<table>
-		<thead><tr><th>番号</th><th>問い</th><th>A (推奨)</th><th>B</th><th>C</th></tr></thead>
-		<tbody>
-			<tr><td class="nowrap">80</td><td><code>public</code> へいつ出すか</td><td>人間が画面で発言したか、画面を開いたとき。手がかりが無く、24 時間より古ければ 18:00 以降。今ある情報だけで分かり、席を外している間を避けられる</td><td>A に加え、画面が「見ている・触った」をサーバへ知らせる。開いたままでも分かるが、口を 1 つ足す。画面を使わない日には効かない</td><td>毎日 18:00。簡単だが、いない日にも同じ時刻に出る</td></tr>
-			<tr><td class="nowrap">81</td><td>毎日・毎週・毎月の控えも別々に見るか</td><td>見る。毎日は 3 日、毎週は 10 日、毎月は 35 日。ログと画面だけに出す。タスクは 4 つ別々なので、毎時だけ動いて、ほかが止まることがある。そのとき戻せるのは 8 時間前までになる</td><td>最新の 1 本だけを見る。簡単だが、毎日・毎週・毎月だけが止まっても気づかない</td><td>—</td></tr>
-		</tbody>
-	</table>
-	</div>
-	<p>81-A の補足: 2026-12-27 の時点の最新は、毎週が 11/02、毎月が 11/01 である。12/28 の毎週・01/01 の毎月の控えができる前に反映すると、その警告がすぐ出る (事実どおり)。</p>
+	<p>この計画だけで決めることは、残っていない。作る順と再起動の回数は、i261227-03 の 83 で決める。</p>
 	<h2>決めたこと</h2>
 	<ul>
+		<li><strong>80-D</strong> (2026-12-28): チャットの画面に focus が来たときに、dialog で知らせる。<code>public</code> にも残す。選ばなかった案は、画面での発言か、画面を開いたときに <code>public</code> へ出す (A)、それに加えて「見ている・触った」もサーバへ知らせる (B)、毎日 18:00 に出す (C)。</li>
+		<li><strong>80-D の細かい所は仮の決め</strong>: <code>public</code> へはその日の最初の dialog と一緒に出す、focus が来ない日は 18:00 以降に出す、閉じたらその日は dialog を出さない、の 3 つ。利用者に示したが、答えはまだ聞いていない。</li>
+		<li><strong>81-A</strong> (2026-12-29): 毎日・毎週・毎月の控えも別々に見る。毎日は 3 日、毎週は 10 日、毎月は 35 日。ログと画面の帯だけに出し、dialog と <code>public</code> には出さない。タスクは 4 つ別々なので、毎時だけ動いて、ほかが止まることがある。そのとき戻せるのは 8 時間前までになる。選ばなかった案は、最新の 1 本だけを見る (B)。</li>
+		<li>81-A の補足: 2026-12-29 の時点の最新は、毎週が 12/28、毎月が 11/01 である。01/01 の毎月の控えができる前に反映すると、毎月の警告がすぐ出る (事実どおり)。</li>
 		<li><strong>76-B</strong>: サーバが最新の控えの日時を見て、古ければログと画面で警告し、<code>public</code> にも出す。<code>public</code> へは 1 日 1 回くらい、ユーザがいそうなときに出す。</li>
 		<li><strong>79-A</strong>: 最新の控えが 3 時間増えなければ「古い」とする。毎時の控えを 2 回続けて逃した長さで、1 回の失敗では騒がず、その日のうちに気づける。選ばなかった案は、6 時間 (午後に止まると、その日は気づかないことがある) と 24 時間 (気づくのが翌日になる)。</li>
 		<li><strong><code>public</code> の知らせの種類は、案内 (<code>notice</code>) にする</strong> (理由は 5 章)。</li>
@@ -384,14 +380,19 @@ footer a {
 	</div>
 	<ul>
 		<li>画面はいつも <code>human</code> で参加する (<code>chat.js</code> 523) ので、人間の発言と AI の発言は区分で見分けられる。例外は、一度 <code>human</code> で参加した ID を AI が使い回したとき (<code>store.mjs</code> 139〜145)。実際に使い回されているかは見ていない。</li>
-		<li>画面は、表示や操作を知らせていない。接続があるだけでは「いる」と数えない。</li>
+		<li>画面は今、表示や操作をサーバへ知らせていない。接続があるだけでは「いる」と数えない。</li>
 	</ul>
 	<h2>使う手がかり</h2>
-	<p>人間の発言と、<code>human</code> の <code>join</code> の 2 つ。どちらも 30 分間は有効とする (「古い」と決まる直前に来た人を逃さないため)。サーバの起動から 2 分以内の <code>join</code> は、自動の読み直しの見込みが高いので数えない。</p>
-	<h2>手がかりが無い日</h2>
+	<p>画面に focus が来たこと (80-D) だけを使う。上の表の手がかりは使わない。</p>
 	<ul>
-		<li>18:00 以降で、最新の控えが 24 時間より古ければ、手がかりを待たずに出す。18:00 を過ぎてから条件がそろったときは、その時点で出す。</li>
-		<li><strong>出さずに日が終わる場合が 2 つ残る。</strong>止まった初日で、24 時間たっておらず、手がかりも無い日。18:00 以降にサーバが動いていない日。どちらも翌日に出る。画面の帯とログは、初日から出る。</li>
+		<li>画面が <code>focus</code> を受けたときに「古い」なら、dialog を出し、出したことをサーバへ知らせる。サーバは、その日の分がまだなら <code>public</code> へ出す。</li>
+		<li><strong>「古い」に変わったときに、すでに focus がある画面でも出す</strong> (<code>document.hasFocus()</code> を見る)。見ている最中に止まると、次に focus が来るまで気づけないため。</li>
+		<li>知らせる口を 1 つ足す。<code>public</code> へ出すかはサーバが決めるので、画面が何度知らせても 1 日 1 回になる。</li>
+	</ul>
+	<h2>focus が来ない日</h2>
+	<ul>
+		<li>18:00 以降で、最新の控えが 24 時間より古ければ、focus を待たずに <code>public</code> へ出す。18:00 を過ぎてから条件がそろったときは、その時点で出す。</li>
+		<li><strong>出さずに日が終わる場合が 2 つ残る。</strong>止まった初日で、24 時間たっておらず、focus も来ない日。18:00 以降にサーバが動いていない日。どちらも翌日に出る。画面の帯とログは、初日から出る。</li>
 	</ul>
 </section>
 
@@ -422,7 +423,7 @@ footer a {
 		<thead><tr><th>場面</th><th>動き</th></tr></thead>
 		<tbody>
 			<tr><td>夜に電源を切り、朝に起動した・休止から戻った</td><td>90 分 (24 時間より古ければ 30 分) たつまで判定しない。その間に控えが取れれば何も出ない</td></tr>
-			<tr><td>ログオフしたまま、PC は動いている</td><td>3 時間で画面とログに出る。<code>public</code> は手がかりを待つ。出す直前に <code>_backup/</code> を見直す</td></tr>
+			<tr><td>ログオフしたまま、PC は動いている</td><td>3 時間で画面とログに出る。<code>public</code> は focus を待つ。出す直前に <code>_backup/</code> を見直す</td></tr>
 			<tr><td>ずっとログオフのまま</td><td>24 時間を過ぎた後の 18:00 から、1 日 1 回 <code>public</code> に出る</td></tr>
 			<tr><td>メンテナンスの印の消し忘れ</td><td>印がある間は控えが取れない (<code>backup.mjs</code> 198〜200)。サーバが動いたままなら警告する</td></tr>
 			<tr><td>控えが 1 本も無い・<code>_backup/</code> が無い</td><td>90 分後に「控えが 1 本もありません」と出す。24 時間より古いのと同じ扱い</td></tr>
@@ -453,6 +454,15 @@ footer a {
 		<li>色だけに頼らず、語で分かるようにする。明暗と幅 720px 以下は、作った後に画面を撮って見る。</li>
 	</ul>
 	<pre><code class="language-text">⚠️ DB の控えが 12/27 14:00 から増えていません (5 時間)。タスクスケジューラの「ai-chat-lite」を確かめてください。</code></pre>
+	<p>毎日・毎週・毎月だけが「古い」ときも、同じ帯に出す (81-A)。どの控えが、いつから増えていないかを書く。</p>
+	<h2>dialog</h2>
+	<ul>
+		<li>画面に focus が来たとき、最新の控えが「古い」なら出す。毎日・毎週・毎月だけが「古い」ときは出さない。</li>
+		<li>閉じたら、その日 (JST) はもう出さない。閉じた日付はブラウザに覚える (<code>localStorage</code>)。別のブラウザや PC では、それぞれ 1 回出る。</li>
+		<li>書きかけの発言を消さない。閉じたら、入力の位置を元へ戻す。閉じて戻った focus で、もう一度出さない。</li>
+		<li>名乗る ID の dialog が開いている間は重ねず、閉じた後に出す。</li>
+		<li>文面は帯と同じ中身にし、「閉じる」のボタンを 1 つ置く。閉じた後も、帯は残る。</li>
+	</ul>
 	<h2>ログ</h2>
 	<ul>
 		<li>「古い」に変わったとき <code>WARN</code> を 1 行。続く間は、日付が変わるごとに 1 行。戻ったとき <code>INFO</code> を 1 行。</li>
@@ -513,10 +523,10 @@ footer a {
 	<h2>作り</h2>
 	<ul>
 		<li><code>judgeBackup({ newest, now, awakeMs })</code>: 判定だけの関数。ファイルも DB も触らない。</li>
-		<li><code>createBackupWatch({ backupRoot, now, listBackups, wasPostedToday, post, onChange, log })</code>: 状態を持つ。<code>check()</code> と <code>noteHuman()</code> を外から呼べる。</li>
+		<li><code>createBackupWatch({ backupRoot, now, listBackups, wasPostedToday, post, onChange, log })</code>: 状態を持つ。<code>check()</code> と <code>noteHuman()</code> を外から呼べる。<code>noteHuman()</code> は、画面から「dialog を出した」と知らせが来たときに呼ぶ。</li>
 		<li>つなぐのは <code>main.mjs</code> の <code>takeOver()</code> の後 (98 行)。<code>startServers()</code> には入れない (多くの試験が使うため)。止めるのは <code>stopServers()</code>。</li>
 		<li>タイマーは <code>unref()</code> する。前の回が終わっていなければ、次は飛ばす。</li>
-		<li><code>noteHuman()</code> は応答を返した後に呼び、発言を待たせない。</li>
+		<li><code>noteHuman()</code> は応答を返した後に呼び、画面を待たせない。</li>
 		<li><strong>失敗しても落とさない。</strong><code>check()</code>・<code>noteHuman()</code> の中を全部 <code>try</code>/<code>catch</code> で包み、ログに書く。同じ失敗は 1 日 1 行。今の <code>sweepOffline</code> は包んでおらず (<code>server.mjs</code> 849)、まねると、例外 1 つでプロセスが落ちる。</li>
 		<li><code>public</code> へ出せなかったときは、出したことにせず、次の回でやり直す。</li>
 	</ul>
@@ -545,10 +555,10 @@ footer a {
 		<li>1 本も無い・フォルダが無い・読めない、を分ける。</li>
 		<li>名前と更新日時が違うとき、名前を採る。大きさ 0 と未来の名前は数えない。</li>
 		<li>直下の節目の控えと <code>special/</code> を数えない。</li>
-		<li>古い間に人間の発言が来たら 1 回出る。2 回目は出ない。</li>
-		<li>AI の発言・待受け・SSE の接続だけでは出ない。</li>
-		<li>起動から 2 分以内の <code>join</code> では出ない。</li>
-		<li>手がかりなし: 17:59 は出ない。18:00 で 24 時間を超えていれば出る。20 時間なら出ない。</li>
+		<li>古い間に「dialog を出した」の知らせが来たら、<code>public</code> へ 1 回出る。2 回目は出ない。古くないときに知らせが来ても出ない。</li>
+		<li>発言・参加・待受け・SSE の接続だけでは、<code>public</code> へ出ない。</li>
+		<li>画面: 古い間に focus が来たら dialog が出る。閉じたら、その日は出ない。日付が変わると、また出る。</li>
+		<li>focus なし: 17:59 は出ない。18:00 で 24 時間を超えていれば出る。20 時間なら出ない。</li>
 		<li>出す直前に控えが増えていたら出ない。</li>
 		<li>JST の 0 時をまたぐと、次の日にもう 1 回出せる。UTC の日付では数えない。</li>
 		<li>作り直しても (再起動の代わり)、同じ日に 2 回出ない。実際の DB で見る。</li>
@@ -560,7 +570,9 @@ footer a {
 		<li><code>AICHAT_MANAGED</code> なし・置き場が別・worktree の形では、見張らない。</li>
 		<li>本番の置き場を <code>/</code> 区切り・小文字のドライブで渡しても、見張る (写しの根で、空きポートを渡して確かめる)。</li>
 		<li>画面: 帯がどのルームでも出て、SSE の繋ぎ直しで消えず、戻ると消える。</li>
-		<li>81-A の場合: 毎日が 3 日・毎週が 10 日・毎月が 35 日を超えたら、ログと画面に出て、<code>public</code> には出ない。</li>
+		<li>毎日が 3 日・毎週が 10 日・毎月が 35 日を超えたら、ログと画面の帯に出て、dialog と <code>public</code> には出ない (81-A)。</li>
+		<li>画面: すでに focus がある間に「古い」へ変わっても、dialog が出る。</li>
+		<li>画面: 書きかけの発言が、dialog を閉じた後も残る。名乗る ID の dialog とは重ならない。</li>
 	</ol>
 	<p><code>addMessage</code> は実際の時計で日時を付ける (<code>store.mjs</code> 231)。14 は実際の時刻で流し、時刻を動かす 11・13 は <code>wasPostedToday</code> を差し替える。</p>
 </section>
@@ -581,8 +593,8 @@ footer a {
 	<table>
 		<thead><tr><th>ファイル</th><th>76-B が触る箇所</th><th>段 1 が変えた所</th></tr></thead>
 		<tbody>
-			<tr><td><code>server.mjs</code></td><td><code>handleJoin</code>・<code>handleSay</code> (手がかり)、<code>handleEvents</code> (SSE の <code>backup</code>)、<code>stopServers</code> (見張りを止める)</td><td><code>handleJoin</code>・<code>handleSay</code>・<code>handleEvents</code>・<code>startSweeping</code> など。<code>stopServers</code> は変えていない</td></tr>
-			<tr><td><code>index.html</code>・<code>css/chat.css</code>・<code>js/chat.js</code></td><td>帯の HTML・色・SSE の受け口</td><td>参加者の一覧・凡例・印の色・履歴の取り方。帯 (<code>#banner</code>) と SSE の受け口は変えていない</td></tr>
+			<tr><td><code>server.mjs</code></td><td>「dialog を出した」を受ける口 (新規)、<code>handleEvents</code> (SSE の <code>backup</code>)、<code>stopServers</code> (見張りを止める)</td><td><code>handleJoin</code>・<code>handleSay</code>・<code>handleEvents</code>・<code>startSweeping</code> など。<code>stopServers</code> は変えていない</td></tr>
+			<tr><td><code>index.html</code>・<code>css/chat.css</code>・<code>js/chat.js</code></td><td>帯と dialog の HTML・色、focus の受け口、SSE の受け口</td><td>参加者の一覧・凡例・印の色・履歴の取り方。帯 (<code>#banner</code>) と SSE の受け口は変えていない</td></tr>
 			<tr><td><code>server.test.mjs</code></td><td>手がかりの試験。できるだけ別のファイルに書く</td><td>オフラインの見回りの試験</td></tr>
 			<tr><td>CHAT-USAGE・設計書</td><td>下の「一緒に直す資料」の箇所</td><td>在席の説明・<code>/api/history</code>・画面に出さない行</td></tr>
 			<tr><td><code>store.mjs</code>・<code>time.mjs</code>・<code>config.mjs</code></td><td>変えずに済む見込み。使うだけ</td><td><code>getFiltered()</code> に <code>exclude</code>・<code>beforeSeq</code> が増えた (省けば今までどおり)。<code>jstTodayMidnight()</code>・<code>ROOT</code>・<code>DATA_DIR</code> は変わらない</td></tr>
@@ -592,8 +604,6 @@ footer a {
 	<p>重ならないのは、<code>place.mjs</code>・<code>backup-watch.mjs</code> (どちらも新規) と <code>main.mjs</code> である。この計画の行番号は、段 1 が入るとずれる。始める前に取り直す。</p>
 	<p>段 1 の中身から、76-B の作りで気をつけることは次のとおり。</p>
 	<ul>
-		<li><strong>発言した人の区分は、段 1 の後の <code>handleSay</code> がすでに引いている。</strong><code>getConnector()</code> (<code>store.mjs</code> 445 行) の <code>connector_role</code> で、手がかりにもこれを使う。引く関数は足さない。</li>
-		<li><strong><code>human</code> の <code>join</code> は、<code>/api/join</code> が呼ばれたことで数え、<code>public</code> の <code>join</code> の行では数えない。</strong>段 1 からは、画面の自動の繋ぎ直しでも、オフラインの記録の後なら「接続が戻りました」の <code>join</code> の行が積まれる。行で数えると、席にいない人を「いる」と誤る。</li>
 		<li>段 1 の後は、画面に <code>join</code>・<code>leave</code> の行が出なくなる。76-B の <code>notice</code> は隠れない (<code>stale.js</code> の <code>HIDDEN_KINDS</code> は <code>join</code> と <code>leave</code> だけ)。</li>
 	</ul>
 	<h2>一緒に直す資料</h2>
@@ -603,13 +613,13 @@ footer a {
 		<li>環境変数の資料 <code>r261015-01</code>: <code>AICHAT_MANAGED</code> の使い道が増える。</li>
 	</ul>
 	<h2>i261227-01 (複数の PC から使える構造) との関係</h2>
-	<p>その計画の「段 0」にある「控えが止まったら気づく仕組み」は、この仕組みそのものである。ここで作り、段 0 の残り (版の検出) を待たずに反映する。段 1 で在席の持ち方が変わると <code>connector_role</code> の引き方も変わるので、区分を引く所を 1 つの関数にまとめておく。</p>
+	<p>その計画の「段 0」にある「控えが止まったら気づく仕組み」は、この仕組みそのものである。ここで作り、段 0 の残り (版の検出) を待たずに反映する。80-D では人間と AI の区分を引かないので、段 1 で在席の持ち方が変わっても影響は小さい見込み。</p>
 	<h2>確かめていないこと</h2>
 	<ul>
 		<li>今の 4 つのタスクに、取り戻し (StartWhenAvailable) が効くか。</li>
 		<li>休止から戻ったときの、Node のタイマーの動き。時刻の差で見るので、判定は変わらない見込み。</li>
 		<li>利用者が画面をどのくらい使うか。使わなければ、ほぼ毎回 18:00 に出る。</li>
-		<li><code>human</code> で参加した ID を、AI が使い回しているか。</li>
+		<li>OS の窓の切り替えやブラウザのタブの切り替えで、<code>focus</code> が期待どおりに届くか。</li>
 		<li>サービスの権限で <code>_backup/</code> を読めるか。</li>
 		<li>この設計の動き全部。まだ作っていない。</li>
 	</ul>
