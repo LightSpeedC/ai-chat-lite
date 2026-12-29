@@ -317,7 +317,7 @@ footer a {
 <p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
 
 <p>課題 i261227-03 の決定 77-A の計画である。対象は <code>src/server/</code>・<code>tools/50_run/</code>・<code>tests/</code>。DB の形・サービスの XML・控えのタスク・CLI は変えない。</p>
-<p><strong>計画の段階で、実装の承認はまだ無い。</strong>82 は A に決まった (2026-12-30、利用者)。83 は答え待ちである。</p>
+<p><strong>計画の段階で、実装の承認はまだ無い。</strong>82 と 83 は、どちらも A に決まった (2026-12-30、利用者)。</p>
 <p>「推測」「確かめていない」と書いたもの以外は、2026-12-27 にコードを読むか測って確かめた。行番号も、その日の develop のもの。</p>
 
 <section class="toc md-skip">
@@ -349,7 +349,7 @@ footer a {
 
 <section class="ch02" id="ch02">
 	<h1>決めること</h1>
-	<p><strong>82 は A に決まった (2026-12-30、利用者)。</strong>83 は答え待ちで、以下の章は A の場合で書く。</p>
+	<p><strong>82 と 83 は、どちらも A に決まった (2026-12-30、利用者)。</strong>残っているのは、実装の承認だけである。</p>
 	<div class="tablewrap">
 	<table>
 		<thead><tr><th>番号</th><th>問い</th><th>A (推奨)</th><th>B</th></tr></thead>
@@ -562,10 +562,10 @@ footer a {
 	<h1>反映の順・確かめ方・戻し方</h1>
 	<h2>順 (83-A)</h2>
 	<ol>
-		<li><code>place.mjs</code> とその試験だけを取り込む。まだ誰も使わないので、動きは変わらない。i261227-07 の段 1 を待たなくてよい。</li>
-		<li>77-A を <code>_wt/</code> の枝で作る。試験を先に書く → <code>config.mjs</code> の判定を置き換える → 検査を 4 か所に入れる → 起動の道具と資料を直す。<strong><code>config.mjs</code> と <code>store.mjs</code> の分だけは、i261227-07 の段 1 が develop に入るまで待つ</strong> (9 章)。</li>
-		<li>i261227-07 の段 1 が入った後に、76-B を作って取り込む。</li>
-		<li>77-A の枝に develop を取り込み、残りの <code>config.mjs</code>・<code>store.mjs</code> の分を作る。レビューと試験を通し、6 章の手順で develop へ取り込む。</li>
+		<li><code>place.mjs</code> とその試験だけを取り込む。まだ誰も使わないので、動きは変わらない。</li>
+		<li>76-B を作って取り込む (i261227-02 の計画)。<strong>この時点では <code>restart</code> しない。</strong></li>
+		<li>77-A を <code>_wt/</code> の枝で作る。試験を先に書く → <code>config.mjs</code> の判定を置き換える → 検査を 4 か所に入れる → 起動の道具と資料を直す。76-B と並べて進めてもよいが、取り込むのは 76-B の後にする。</li>
+		<li>77-A の枝に develop を取り込み、レビューと試験を通し、6 章の手順で develop へ取り込む。</li>
 		<li><strong>すぐに <code>restart</code> する。</strong>間が空くと、落ちたときに、確かめていない形で起動する。</li>
 		<li>下の表で確かめる。</li>
 	</ol>
@@ -661,6 +661,7 @@ footer a {
 <section class="ch09" id="ch09">
 	<h1>ほかの作業との関係と、確かめていないこと</h1>
 	<h2>i261227-07 (在席の色) の段 1</h2>
+	<p><strong>段 1 は develop に入り、2026-12-29 に本番へ反映した。</strong>この節の「段 1 を待つ」は、もう満たされている。以下は 12/27 に調べた記録で、行番号は、作るときに見直す。</p>
 	<p>別の PC のセッションが、2026-12-27 に枝で実装した (chat の発言 m261227-1h・m261227-1w)。変えたのは、<code>src/server/</code> の <code>config</code>・<code>handlers-archive</code>・<code>presence</code>・<code>server</code>・<code>store</code>・<code>time</code>、<code>src/web/</code> の <code>css/chat.css</code>・<code>index.html</code>・<code>js/activity.js</code>・<code>js/chat.js</code>・<code>js/stale.js</code>、<code>tests/</code> の <code>presence-activity</code>・<code>presence</code>・<code>server</code>・<code>stale</code>・<code>store</code>・<code>web-activity</code>、CHAT-USAGE、設計書、README である。DB の形・CLI・<code>tools/</code>・<code>deploy/</code> は変えていない。</p>
 	<p>12/27 15:02 に、枝 <code>claude-i261227-07</code> (334a1a1) と develop の差分を読んで、下の表を確かめた。この時点では、まだ develop に入っていない。develop へ入れる時刻は、ai-chat-lite ルームで相談する。</p>
 	<p><strong>控えが読む 5 つのファイルへの影響は、差分を読んだ範囲では無い。</strong><code>config.mjs</code> は値を 2 つ足し (97 行の後の <code>WORKING_MS</code>・<code>STARTUP_QUIET_MS</code>)、<code>time.mjs</code> は <code>jstBefore()</code> に省ける引数を 1 つ足しただけである。控えが頼る 4 つの名前は変わらず、import も増えていない。<code>backup</code>・<code>maintenance</code>・<code>log</code> は変えていない。取り込むときは、それでも 6 章の手順で確かめる。</p>
@@ -693,7 +694,6 @@ footer a {
 	</ul>
 	<h2>確かめていないこと</h2>
 	<ul>
-		<li>動いているサービスに、合図が渡っていること (6 章)。</li>
 		<li>実体のパスに直す処理の時間。起動のときに数回だけなので、小さい見込み。</li>
 		<li>権限が無い・切れたネットワークのドライブ・8.3 形式の名前での判定。</li>
 		<li>Mac・Linux での判定。</li>
