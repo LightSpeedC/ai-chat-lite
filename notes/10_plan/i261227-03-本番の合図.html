@@ -308,7 +308,7 @@ footer a {
 	<div class="inner">
 		<h1>計画: 本番の起動に合図を求める (i261227-03)</h1>
 		<p class="lead">試験や開発のサーバが、置き場やポートの渡し忘れで本番に届かないようにする</p>
-		<p class="date">📅 作成: 2026-12-27 / 更新: 2026-12-27</p>
+		<p class="date">📅 作成: 2026-12-27 / 更新: 2026-12-30</p>
 	</div>
 </div>
 
@@ -317,7 +317,7 @@ footer a {
 <p class="backlink"><a class="homelink" href="../../README.html" aria-label="README へ戻る"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.3 0.8 7.4h2.1V14h3.4v-4.1h3.4V14h3.4V7.4h2.1z" fill="currentColor"/></svg></a></p>
 
 <p>課題 i261227-03 の決定 77-A の計画である。対象は <code>src/server/</code>・<code>tools/50_run/</code>・<code>tests/</code>。DB の形・サービスの XML・控えのタスク・CLI は変えない。</p>
-<p><strong>計画の段階で、実装の承認はまだ無い。</strong>決めること 2 つ (82・83) も答え待ちである。</p>
+<p><strong>計画の段階で、実装の承認はまだ無い。</strong>82 は A に決まった (2026-12-30、利用者)。83 は答え待ちである。</p>
 <p>「推測」「確かめていない」と書いたもの以外は、2026-12-27 にコードを読むか測って確かめた。行番号も、その日の develop のもの。</p>
 
 <section class="toc md-skip">
@@ -349,7 +349,7 @@ footer a {
 
 <section class="ch02" id="ch02">
 	<h1>決めること</h1>
-	<p>2 つとも答え待ちである。以下の章は、どちらも A の場合で書く。</p>
+	<p><strong>82 は A に決まった (2026-12-30、利用者)。</strong>83 は答え待ちで、以下の章は A の場合で書く。</p>
 	<div class="tablewrap">
 	<table>
 		<thead><tr><th>番号</th><th>問い</th><th>A (推奨)</th><th>B</th></tr></thead>
@@ -361,7 +361,7 @@ footer a {
 	</div>
 	<ul>
 		<li>place は、置き場を比べる部品 <code>src/server/place.mjs</code> のこと (5 章)。76-B は、控えが止まったら警告する仕組み (i261227-02) のこと。</li>
-		<li>83-A では、i261227-07 の段 1 を反映するときの <code>restart</code> の応答で、サービスに <code>winsw</code> が渡っていることを先に確かめる (6 章)。</li>
+		<li>i261227-07 の段 1 は、2026-12-29 に本番へ反映した。上の表の「段 1 を待つ」は、もう満たされている。そのときの <code>restart</code> の応答で、サービスに <code>winsw</code> が渡っていることも確かめた (6 章)。</li>
 	</ul>
 	<h2>決めずに進めること (仮)</h2>
 	<ul>
@@ -553,7 +553,7 @@ footer a {
 	<h2>サービス</h2>
 	<ul>
 		<li>WinSW 2.12.0 は、<code>restart</code> のたびに自分自身も起動し直している (12/16 の <code>restart</code> の後の記録に「Starting WinSW in service mode」がある)。合図は 2026-08-30 から XML にあるので、今のサービスには渡っている見込み。</li>
-		<li><strong>直接は確かめていない。</strong>83-A の場合、i261227-07 の段 1 を反映するときの <code>restart</code> で、「10 秒ほど待ってから接続してください」と出ることを見る。この案内は、合図が渡っているときだけ出る。</li>
+		<li><strong>2026-12-29 に確かめた。</strong>i261227-07 の段 1 を反映したときの <code>restart</code> で、「10 秒ほど待ってから接続してください」と出た。この案内は、合図が渡っているときだけ出る。</li>
 		<li>合図が渡っていないまま 77-A を反映すると、サーバは起動できず、WinSW が 10 秒ごとに起動し直し続ける。err.log に 4 章の文言が並ぶ。戻し方は 7 章。</li>
 	</ul>
 </section>
