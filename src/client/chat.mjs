@@ -3,11 +3,11 @@ import { writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
 import { ROOT, MAX_WAIT_SEC, IS_TEST } from '../server/config.mjs';
 import { nowJst, jstBefore } from '../server/time.mjs';
 import { resolveDateTimeArg } from './since-parse.mjs';
-import { ID_WRAP, COMMANDS, ADMIN_COMMANDS } from './options.mjs';
+import { ID_WRAP, COMMANDS, ADMIN_COMMANDS, PROXY_WAIT_SEC, PROXY_READ_SEC } from './options.mjs';
 import { describePositions, describeRooms } from './positions.mjs';
 import {
 	command, option, hasFlag, requireConnectorId, requireBase, resolveWaitSec, describeWait,
-	positional, optionalWrappedId, optionalFlexibleId, replyToFields, httpJson, call, adminHeaders,
+	positional, optionalWrappedId, optionalFlexibleId, replyToFields, exchange, requireRoute, isProxied, call, adminHeaders,
 	BASE, READ_ONLY_COMMAND, TAIL, CONNECTOR_ID, ROOM, postJson,
 } from './chat-ctx.mjs';
 import { cmdWaiters, cmdUnwait } from './chat-waiters.mjs';
@@ -286,19 +286,23 @@ async function cmdWait() {
 	 * pid を添えるのは、走っているかを親が確かめられるようにするため。
 	 * aichat waiters が名指しする pid と同じ値になる。
 	 */
-	console.log(`pid ${process.pid} で待受け中 (最大 ${label}、ルーム ${ROOM}、${CONNECTOR_ID}${withJoins ? '、参加・離脱も' : ''})`);
+	const via = isProxied() ? '、プロキシ経由' : '';
+	console.log(`pid ${process.pid} で待受け中 (最大 ${label}、ルーム ${ROOM}、${CONNECTOR_ID}${withJoins ? '、参加・離脱も' : ''}${via})`);
 
 	openWaitLog();
 	writeWaitLog(
 		'INFO',
 		`待受け開始 (最大 ${label}、ルーム ${ROOM}、${CONNECTOR_ID}、pid ${process.pid}` +
-			`${withJoins ? '、参加・離脱も' : '、参加・離脱は除く'})`
+			`${withJoins ? '、参加・離脱も' : '、参加・離脱は除く'}${via})`
 	);
+
+	// プロキシには、答えの無い接続を 60 秒ほどで切るものがある。その前に返るようにする
+	const maxWaitSec = isProxied() ? PROXY_WAIT_SEC : MAX_WAIT_SEC;
 
 	let waited = 0;
 	let last = null;
 	while (unlimited || waited < limitSec) {
-		const wait = unlimited ? MAX_WAIT_SEC : Math.min(MAX_WAIT_SEC, limitSec - waited);
+		const wait = unlimited ? maxWaitSec : Math.min(maxWaitSec, limitSec - waited);
 
 		/*
 		 * since は渡さない。どこまで読んだかはサーバーが覚えている。
@@ -306,7 +310,9 @@ async function cmdWait() {
 		 * 受け取った分は返答と同時に記録されるので、次はその続きから届く。
 		 */
 		last = await call(
-			`/api/poll?connector_id=${encodeURIComponent(CONNECTOR_ID)}&room_id=${encodeURIComponent(ROOM)}&wait=${wait}${excludeParam}`
+			`/api/poll?connector_id=${encodeURIComponent(CONNECTOR_ID)}&room_id=${encodeURIComponent(ROOM)}&wait=${wait}${excludeParam}`,
+			// 答えないまま繋ぎ続けるプロキシがあっても、戻れるようにする (Rust 版と同じ長さ)
+			isProxied() ? { timeoutMs: (wait + PROXY_READ_SEC) * 1000 } : undefined
 		);
 		waited += wait;
 
@@ -628,7 +634,9 @@ function describePlace() {
 }
 
 async function announceEnv() {
-	const base = requireBase();
+	requireBase();
+	// 最初の 1 往復より前に、プロキシを通すかを決める。使えない値なら、ここで止まる
+	requireRoute();
 
 	/*
 	 * 取れなければ黙って諦める。印は補助なので、ここで粘る意味がない。
@@ -638,8 +646,8 @@ async function announceEnv() {
 	 */
 	let info;
 	try {
-		const res = await httpJson(`${base}/api/version`, { timeoutMs: 3000 });
-		if (!res.ok) return;
+		const res = await exchange('/api/version', { timeoutMs: 3000 });
+		if (!res.ok || res.fromProxy) return;
 		info = res.json;
 	} catch {
 		return;

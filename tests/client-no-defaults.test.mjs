@@ -12,6 +12,7 @@
  * このテストは全コマンドを機械的に回す。コマンドを足したときに書き忘れると
  * ここで落ちる。1 つずつ手で確かめていると、足したものが漏れる。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

@@ -14,6 +14,7 @@
  * 止めると、張り直した先で同じ join を読み、また除いて待つ。1 回で済むはずの走査が
  * 毎回積み上がる。出入りは報告しない決まりなので、読み飛ばして構わない。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';

@@ -438,7 +438,7 @@ a.doclink {
 	<div class="inner">
 		<h1>環境変数の使い方</h1>
 		<p class="lead">どの環境変数を、どこで (クライアント・サーバ・道具)、どの場面で (本番・試験)使っているか。<strong>使っていないことが一目でわかる形</strong>で持ち続ける</p>
-		<p class="date">📅 作成: 2026-10-15 / 更新: 2026-12-16</p>
+		<p class="date">📅 作成: 2026-10-15 / 更新: 2026-12-27</p>
 	</div>
 </div>
 
@@ -473,8 +473,8 @@ a.doclink {
 	<table>
 		<thead><tr><th class="nowrap">読む側</th><th>本番</th><th>試験</th></tr></thead>
 		<tbody>
-			<tr><td class="nowrap">クライアント (node 版 <code>src/client/</code>)</td><td><span class="badge b-none">なし</span></td><td><span class="badge b-none">なし</span></td></tr>
-			<tr><td class="nowrap">クライアント (Rust 版 <code>src/cli-rs/</code>)</td><td><span class="badge b-none">なし</span></td><td><span class="badge b-none">なし</span></td></tr>
+			<tr><td class="nowrap">クライアント (node 版 <code>src/client/</code>)</td><td><code>http_proxy</code> ・ <code>no_proxy</code>(VM などの環境が渡す。無い PC では効かない)</td><td><code>AICHAT_ADMIN_TOKEN</code> ・ <code>AICHAT_DATA</code> ・ <code>AICHAT_PORT</code><br><code>http_proxy</code> ・ <code>no_proxy</code></td></tr>
+			<tr><td class="nowrap">クライアント (Rust 版 <code>src/cli-rs/</code>)</td><td>node 版と同じ</td><td><code>AICHAT_ADMIN_TOKEN</code><br><code>http_proxy</code> ・ <code>no_proxy</code></td></tr>
 			<tr><td class="nowrap">ブラウザ画面 (<code>src/web/</code>)</td><td><span class="badge b-none">なし</span></td><td><span class="badge b-none">なし</span></td></tr>
 			<tr><td class="nowrap">サーバ (<code>src/server/</code>)</td><td><code>AICHAT_PORT</code>(中身は既定と同じ 8787)<br><code>AICHAT_MANAGED</code></td><td><code>AICHAT_ALLOWED_HOSTS</code> ・ <code>AICHAT_DATA</code> ・ <code>AICHAT_PORT</code><br><code>AICHAT_NO_EXIT</code> ・ <code>AICHAT_LEAVE_GRACE_MS</code></td></tr>
 			<tr><td class="nowrap">運用の道具 (<code>tools/80_ops/</code>)</td><td><code>USERPROFILE</code>(OS が渡す)</td><td><code>AICHAT_DATA</code> ・ <code>AICHAT_PORT</code><br><code>MASK_LOG_TEST_CALL_LOG</code>(テストの偽物が読む)</td></tr>
@@ -491,10 +491,12 @@ a.doclink {
 			<tr><th class="nowrap">変数</th><th class="mark">クライアント<br>本番</th><th class="mark">クライアント<br>試験</th><th class="mark">サーバ<br>本番</th><th class="mark">サーバ<br>試験</th><th class="mark">道具<br>本番</th><th class="mark">道具<br>試験</th></tr>
 		</thead>
 		<tbody>
-			<tr><td class="nowrap"><code>AICHAT_DATA</code></td><td class="mark off">—</td><td class="mark off">—</td><td class="mark">○</td><td class="mark">●</td><td class="mark">○</td><td class="mark">●</td></tr>
-			<tr><td class="nowrap"><code>AICHAT_PORT</code></td><td class="mark off">—</td><td class="mark off">—</td><td class="mark">●</td><td class="mark">●</td><td class="mark">○</td><td class="mark">●</td></tr>
+			<tr><td class="nowrap"><code>AICHAT_DATA</code></td><td class="mark">○</td><td class="mark">●</td><td class="mark">○</td><td class="mark">●</td><td class="mark">○</td><td class="mark">●</td></tr>
+			<tr><td class="nowrap"><code>AICHAT_PORT</code></td><td class="mark">○</td><td class="mark">●</td><td class="mark">●</td><td class="mark">●</td><td class="mark">○</td><td class="mark">●</td></tr>
 			<tr><td class="nowrap"><code>AICHAT_ALLOWED_HOSTS</code></td><td class="mark off">—</td><td class="mark off">—</td><td class="mark">○</td><td class="mark">●</td><td class="mark off">—</td><td class="mark off">—</td></tr>
 			<tr><td class="nowrap"><code>AICHAT_ADMIN_TOKEN</code></td><td class="mark">○</td><td class="mark">●</td><td class="mark">○</td><td class="mark">○</td><td class="mark off">—</td><td class="mark off">—</td></tr>
+			<tr><td class="nowrap"><code>http_proxy</code> ・ <code>HTTP_PROXY</code></td><td class="mark">●</td><td class="mark">●</td><td class="mark off">—</td><td class="mark off">—</td><td class="mark off">—</td><td class="mark off">—</td></tr>
+			<tr><td class="nowrap"><code>no_proxy</code> ・ <code>NO_PROXY</code></td><td class="mark">●</td><td class="mark">●</td><td class="mark off">—</td><td class="mark off">—</td><td class="mark off">—</td><td class="mark off">—</td></tr>
 			<tr><td class="nowrap"><code>AICHAT_MANAGED</code></td><td class="mark off">—</td><td class="mark off">—</td><td class="mark">●</td><td class="mark">○</td><td class="mark off">—</td><td class="mark off">—</td></tr>
 			<tr><td class="nowrap"><code>AICHAT_NO_EXIT</code></td><td class="mark off">—</td><td class="mark off">—</td><td class="mark">○</td><td class="mark">●</td><td class="mark off">—</td><td class="mark">●</td></tr>
 			<tr><td class="nowrap"><code>AICHAT_LEAVE_GRACE_MS</code></td><td class="mark off">—</td><td class="mark off">—</td><td class="mark">○</td><td class="mark">●</td><td class="mark off">—</td><td class="mark off">—</td></tr>
@@ -508,7 +510,7 @@ a.doclink {
 	</div>
 
 	<div class="callout callout-important">
-		<p><strong>クライアントが読む環境変数は <code>AICHAT_ADMIN_TOKEN</code> だけで、それも誰も渡していない</strong>(管理者の口に限り、引数 <code>--admin-token</code> がなければ読む。i261124-02)。接続先・名乗る ID・ルーム・アクセストークンは、すべて引数で渡す。<strong>本番のサーバで効いているのは、WinSW の XML が渡す 2 つだけ</strong>で、そのうち <code>AICHAT_PORT</code> は既定と同じ値である。</p>
+		<p><strong>クライアントが本番で受け取る環境変数は、プロキシの <code>http_proxy</code> ・ <code>no_proxy</code> だけである。</strong>プロキシの 2 つは、プロキシを通さないと外へ出られない VM などの環境が渡し、このプロジェクトは渡さない (i261227-0a)。<code>AICHAT_ADMIN_TOKEN</code> は、本番では誰も渡していない (管理者の口に限り、引数 <code>--admin-token</code> がなければ読む。i261124-02)。<code>AICHAT_DATA</code> と <code>AICHAT_PORT</code> は、node 版だけが <code>src/server/config.mjs</code> を通して読む。前者は待受けの記録を書くかどうか、後者は案内の文に出す番号だけを変え、Rust 版は読まない。接続先・名乗る ID・ルーム・アクセストークンは、すべて引数で渡す。<strong>本番のサーバで効いているのは、WinSW の XML が渡す 2 つだけ</strong>で、そのうち <code>AICHAT_PORT</code> は既定と同じ値である。</p>
 	</div>
 </section>
 
@@ -516,24 +518,26 @@ a.doclink {
 <section class="ch02" id="ch02">
 	<h1>変数ごとの中身</h1>
 
-	<p>読む所・既定値・渡している所。行番号は 2026-10-15 時点。</p>
+	<p>読む所・既定値・渡している所。場所は、ずれないように、行番号でなく名前で指す。</p>
 
 	<div class="tablewrap">
 	<table>
 		<thead><tr><th class="nowrap">変数</th><th>何を変えるか</th><th class="nowrap">読む所</th><th class="nowrap">既定値</th><th>渡している所</th></tr></thead>
 		<tbody>
-			<tr><td class="nowrap"><code>AICHAT_DATA</code></td><td>データの置き場 (DB ・ バックアップの印 ・ メンテナンスの印)。<strong>本番かテストかも、これで決まる</strong>(置き場が <code>_data</code> そのものなら本番、それ以外はテスト)</td><td class="nowrap"><code>src/server/config.mjs:34</code>(<code>:112</code> で由来を記録)<br>試験の道具 5 本 (<code>start-test-server.mjs</code> ・ <code>compare-cli.mjs</code> ・ <code>benchmark-waiters.mjs</code> ・ <code>purge-test-data.mjs</code> ・ <code>rename-dryrun.mjs</code>)</td><td class="nowrap"><code>_data</code></td><td>テスト (<code>tests/helpers/prepare-db.mjs</code> ほか多数)・ テスト用サーバ ・ <code>run-ui-tests.ps1</code> ・ <code>benchmark-server.mjs</code>。<strong>本番は誰も渡さない</strong>(サービスもバックアップのタスクも既定で動く)</td></tr>
-			<tr><td class="nowrap"><code>AICHAT_PORT</code></td><td>サーバが受けるポート</td><td class="nowrap"><code>src/server/config.mjs:66</code>(<code>:111</code> で由来を記録)<br><code>tools/80_ops/restore.ps1:64</code></td><td class="nowrap">8787</td><td><strong>本番は <code>deploy/node-ai-chat-lite-winsw.xml:20</code> が 8787 を渡す。</strong>テスト用サーバ ・ テスト ・ <code>restore-ps1.test.mjs</code>(<code>restore.ps1</code> に渡す)。<code>restore.ps1</code> を本番で動かすときは誰も渡さず、既定の 8787 になる</td></tr>
+			<tr><td class="nowrap"><code>AICHAT_DATA</code></td><td>データの置き場 (DB ・ バックアップの印 ・ メンテナンスの印)。<strong>本番かテストかも、これで決まる</strong>(置き場が <code>_data</code> そのものなら本番、それ以外はテスト)。CLI の node 版は、テストなら待受けの記録を書かない</td><td class="nowrap"><code>src/server/config.mjs</code> (<code>DATA_DIR</code>。由来は <code>DATA_FROM_ENV</code>。CLI の node 版もここを通る)<br>試験の道具 5 本 (<code>start-test-server.mjs</code> ・ <code>compare-cli.mjs</code> ・ <code>benchmark-waiters.mjs</code> ・ <code>purge-test-data.mjs</code> ・ <code>rename-dryrun.mjs</code>)</td><td class="nowrap"><code>_data</code></td><td>テスト (<code>tests/helpers/prepare-db.mjs</code> ほか多数)・ テスト用サーバ ・ <code>run-ui-tests.ps1</code> ・ <code>benchmark-server.mjs</code>。<strong>本番は誰も渡さない</strong>(サービスもバックアップのタスクも既定で動く)</td></tr>
+			<tr><td class="nowrap"><code>AICHAT_PORT</code></td><td>サーバが受けるポート。CLI の node 版は、案内の文に出す番号にだけ使う</td><td class="nowrap"><code>src/server/config.mjs</code> (<code>PORT</code>。由来は <code>PORT_FROM_ENV</code>。CLI の node 版もここを通る)<br><code>tools/80_ops/restore.ps1</code> (<code>$serverPort</code>)</td><td class="nowrap">8787</td><td><strong>本番は <code>deploy/node-ai-chat-lite-winsw.xml</code> が 8787 を渡す。</strong>テスト用サーバ ・ テスト ・ <code>restore-ps1.test.mjs</code>(<code>restore.ps1</code> に渡す)。<code>restore.ps1</code> を本番で動かすときは誰も渡さず、既定の 8787 になる</td></tr>
 			<tr><td class="nowrap"><code>AICHAT_ALLOWED_HOSTS</code></td><td>IP・ホスト名のほかに通す <code>Host</code> の名前 (カンマ区切り)</td><td class="nowrap"><code>src/server/config.mjs</code></td><td class="nowrap">なし</td><td><code>tests/access.test.mjs</code>。本番は、ドメイン名で公開するときに渡す</td></tr>
 			<tr><td class="nowrap"><code>AICHAT_ADMIN_TOKEN</code></td><td>管理者トークン (<code>local</code>) の値。サーバは起動時に、環境変数 → <code>_secrets/admin.token</code> → 自動生成の順で決める。クライアントは <code>shutdown</code> ・ <code>restart</code> ・ <code>admin</code> のとき、<code>--admin-token</code> → 環境変数 → <code>_secrets/admin.token</code> (接続先が同じ PC のときだけ) の順で探す</td><td class="nowrap"><code>src/server/main.mjs</code><br><code>src/client/chat-ctx.mjs</code> ・ <code>src/cli-rs/src/main.rs</code></td><td class="nowrap">なし (ファイル)</td><td><code>tests/admin-cli.test.mjs</code> だけ。<strong>本番は誰も渡さない</strong>(ファイルの <code>_secrets/admin.token</code> で動く。値は WinSW の XML に書かない)</td></tr>
-			<tr><td class="nowrap"><code>AICHAT_MANAGED</code></td><td>WinSW から起動されたか。終了の要求を受けたとき、起動し直してもらえる前提で終わってよいかの判断に使う</td><td class="nowrap"><code>src/server/server.mjs</code> (<code>MANAGED_BY</code>)</td><td class="nowrap">なし</td><td><strong>本番は <code>deploy/node-ai-chat-lite-winsw.xml:23</code> が <code>winsw</code> を渡す。</strong>テストは渡さない (直に起動するため。<code>tests/server.test.mjs:625</code>)</td></tr>
+			<tr><td class="nowrap"><code>http_proxy</code><br><code>HTTP_PROXY</code></td><td><code>http://</code> の相手へ、このプロキシを通して繋ぐ。小文字が先で、空の値は無いものとする。この PC 宛て (<code>localhost</code> ・ <code>127.0.0.0/8</code> ・ <code>[::1]</code>)は、値が何でも通さない。<strong>値は、画面にも記録にも出さない</strong></td><td><code>src/client/chat-ctx.mjs</code> (<code>requireRoute</code>) → <code>src/client/chat-proxy.mjs</code><br><code>src/cli-rs/src/main.rs</code> → <code>src/cli-rs/src/proxy.rs</code></td><td>なし (直接繋ぐ)</td><td><code>tests/client-proxy.test.mjs</code> ほか 2 本 (<code>client-proxy-*</code>)。本番は、VM などの環境が渡す。CLI を起こすほかの試験は、<code>tests/helpers/no-proxy-env.mjs</code> で消してから起こす</td></tr>
+			<tr><td class="nowrap"><code>no_proxy</code><br><code>NO_PROXY</code></td><td>プロキシを通さない相手の一覧。<code>http_proxy</code> があるときだけ読む。読み方は、判断の表 <code>tests/helpers/proxy-cases.json</code> に例がある</td><td>同上</td><td>なし</td><td>同上</td></tr>
+			<tr><td class="nowrap"><code>AICHAT_MANAGED</code></td><td>WinSW から起動されたか。終了の要求を受けたとき、起動し直してもらえる前提で終わってよいかの判断に使う</td><td class="nowrap"><code>src/server/server.mjs</code> (<code>MANAGED_BY</code>)</td><td class="nowrap">なし</td><td><strong>本番は <code>deploy/node-ai-chat-lite-winsw.xml</code> が <code>winsw</code> を渡す。</strong>テストは渡さない (直に起動するため。<code>tests/server.test.mjs</code> の「サービス経由でなければ再起動されないと分かる」)</td></tr>
 			<tr><td class="nowrap"><code>AICHAT_NO_EXIT</code></td><td><code>1</code> なら、終了の要求が来ても落ちない (テストのプロセスごと落ちないようにする)</td><td class="nowrap"><code>src/server/server.mjs</code> (<code>scheduleExit</code>)</td><td class="nowrap">なし</td><td>テスト 9 本 (<code>server.test.mjs</code> ・ <code>client-wait.test.mjs</code> など)・ <code>rename-dryrun.mjs</code>(自分のプロセスに立てる)。<code>restore-ps1.test.mjs</code> は、本当に落ちることを確かめるため、わざと渡さない</td></tr>
-			<tr><td class="nowrap"><code>AICHAT_LEAVE_GRACE_MS</code></td><td>切断から離脱とみなすまでの猶予 (ミリ秒)</td><td class="nowrap"><code>src/server/server.mjs</code> (<code>LEAVE_GRACE_MS</code>)</td><td class="nowrap">5000</td><td><code>tests/server.test.mjs:16</code>(150 に縮める)だけ</td></tr>
-			<tr><td class="nowrap"><code>AICHAT_LOCK_POLL_MS</code></td><td>バックアップの印を見に行く間隔 (ミリ秒)</td><td class="nowrap"><code>src/server/backup.mjs:119</code></td><td class="nowrap">30000</td><td><strong>誰も渡していない。</strong>テスト (<code>backup.test.mjs</code> ・ <code>maintenance.test.mjs</code>)は、関数の引数 <code>pollMs</code> で縮めている</td></tr>
-			<tr><td class="nowrap"><code>AICHAT_LOCK_MAX_TRIES</code></td><td>バックアップの印を待って諦めるまでの回数</td><td class="nowrap"><code>src/server/backup.mjs:120</code></td><td class="nowrap">10</td><td><strong>誰も渡していない。</strong>テストは引数 <code>maxTries</code> で縮めている</td></tr>
+			<tr><td class="nowrap"><code>AICHAT_LEAVE_GRACE_MS</code></td><td>切断から離脱とみなすまでの猶予 (ミリ秒)</td><td class="nowrap"><code>src/server/server.mjs</code> (<code>LEAVE_GRACE_MS</code>)</td><td class="nowrap">5000</td><td><code>tests/server.test.mjs</code> の頭 (150 に縮める)だけ</td></tr>
+			<tr><td class="nowrap"><code>AICHAT_LOCK_POLL_MS</code></td><td>バックアップの印を見に行く間隔 (ミリ秒)</td><td class="nowrap"><code>src/server/backup.mjs</code> (<code>LOCK_POLL_MS</code>)</td><td class="nowrap">30000</td><td><strong>誰も渡していない。</strong>テスト (<code>backup.test.mjs</code> ・ <code>maintenance.test.mjs</code>)は、関数の引数 <code>pollMs</code> で縮めている</td></tr>
+			<tr><td class="nowrap"><code>AICHAT_LOCK_MAX_TRIES</code></td><td>バックアップの印を待って諦めるまでの回数</td><td class="nowrap"><code>src/server/backup.mjs</code> (<code>LOCK_MAX_TRIES</code>)</td><td class="nowrap">10</td><td><strong>誰も渡していない。</strong>テストは引数 <code>maxTries</code> で縮めている</td></tr>
 			<tr><td class="nowrap"><code>MASK_LOG_TEST_CALL_LOG</code></td><td>テスト用の偽物の <code>mask-log.ps1</code> が、呼ばれた回数を書くファイル</td><td class="nowrap"><code>tests/helpers/fake-mask-log*.ps1</code>(3 本)</td><td class="nowrap">なし</td><td><code>tests/mask-log-input-ps1.test.mjs</code>。本物の道具は読まない</td></tr>
-			<tr><td class="nowrap"><code>CONTRAST_TARGET_DIR</code></td><td>外の道具 (<code>check-contrast</code>)に、調べるフォルダを伝える</td><td class="nowrap">このプロジェクトでは読まない</td><td class="nowrap">—</td><td><code>tools/40_test/run-ui-tests.ps1:64</code></td></tr>
-			<tr><td class="nowrap"><code>USERPROFILE</code></td><td>会話ログの置き場を組み立て、表示するパスのユーザ名を <code>~</code> に伏せる</td><td class="nowrap"><code>tools/80_ops/mask-log.ps1:45</code> ・ <code>:91</code></td><td class="nowrap">—</td><td>OS</td></tr>
+			<tr><td class="nowrap"><code>CONTRAST_TARGET_DIR</code></td><td>外の道具 (<code>check-contrast</code>)に、調べるフォルダを伝える</td><td class="nowrap">このプロジェクトでは読まない</td><td class="nowrap">—</td><td><code>tools/40_test/run-ui-tests.ps1</code></td></tr>
+			<tr><td class="nowrap"><code>USERPROFILE</code></td><td>会話ログの置き場を組み立て、表示するパスのユーザ名を <code>~</code> に伏せる</td><td class="nowrap"><code>tools/80_ops/mask-log.ps1</code> (<code>$mainLog</code> ・ <code>Format-Path</code>)</td><td class="nowrap">—</td><td>OS</td></tr>
 		</tbody>
 	</table>
 	</div>
@@ -562,7 +566,7 @@ a.doclink {
 	</table>
 	</div>
 
-	<p><code>tests/client-no-defaults.test.mjs</code> は、ほかに「<code>AICHAT_PORT</code> を置いても、クライアントの接続先にはならない」ことも確かめている。サーバの変数を、クライアントが読み始めないようにするため。</p>
+	<p><code>tests/client-no-defaults.test.mjs</code> は、ほかに「<code>AICHAT_PORT</code> を置いても、クライアントの接続先にはならない」ことも確かめている。サーバの変数を、クライアントが接続先に使い始めないようにするため。</p>
 </section>
 
 <!-- ================= 04 ================= -->
@@ -576,7 +580,7 @@ a.doclink {
 		<thead><tr><th class="num">#</th><th>気づいた点</th><th>関係する所</th></tr></thead>
 		<tbody>
 			<tr><td class="num">1</td><td><strong><code>AICHAT_LOCK_POLL_MS</code> ・ <code>AICHAT_LOCK_MAX_TRIES</code> は、誰も渡していない。</strong>コメントには「既定のままでは動作を確かめるのに 5 分かかるため、短くできる」とあるが、テストは関数の引数で縮めている。入れた日 (2026-08-30)から一度も渡されていない</td><td><code>src/server/backup.mjs:115-120</code></td></tr>
-			<tr><td class="num">2</td><td><strong>本番のポートを、環境変数で渡している。</strong>共通ルール「プロセスの識別性」は、本番とテストを見分けるための情報 (ポート等)を<strong>コマンドライン引数で渡す</strong>としている。環境変数はプロセスの一覧に出ないため。テスト用サーバのポートと置き場も、環境変数で渡している。<strong>しかも本番で渡している 8787 は、既定と同じ値</strong></td><td><code>deploy/node-ai-chat-lite-winsw.xml:20</code><br><code>src/server/config.mjs:66</code></td></tr>
+			<tr><td class="num">2</td><td><strong>本番のポートを、環境変数で渡している。</strong>共通ルール「プロセスの識別性」は、本番とテストを見分けるための情報 (ポート等)を<strong>コマンドライン引数で渡す</strong>としている。環境変数はプロセスの一覧に出ないため。テスト用サーバのポートと置き場も、環境変数で渡している。<strong>しかも本番で渡している 8787 は、既定と同じ値</strong></td><td><code>deploy/node-ai-chat-lite-winsw.xml</code> (<code>AICHAT_PORT</code>)<br><code>src/server/config.mjs</code> (<code>PORT</code>)</td></tr>
 			<tr><td class="num">3</td><td><strong>テナントごとにサーバを並べると (<a href="../10_plan/i261014-01-チャットをクラウドへ移す.html">i261014-01</a> の計画)、2 が強く効く。</strong>同じサーバが、置き場とポートだけを変えて何本も並ぶ。どれがどのテナントかは、引数で見分けられるようにする</td><td><a href="../40_issues/issues-legacy.html#i261014-01">i261014-01</a></td></tr>
 		</tbody>
 	</table>
@@ -591,11 +595,11 @@ a.doclink {
 
 	<h2>読んでいる所を探す</h2>
 	<p>名指しで読んでいる所。表の「読む所」と突き合わせる。</p>
-	<pre><code class="language-powershell">git grep -n -E "process\.env\.[A-Z_]+|process\.env\[|\$env:[A-Za-z_]+|env::var" -- src tools tests deploy bin</code></pre>
+	<pre><code class="language-powershell">git grep -n -E "process\.env\.[A-Z_]+|process\.env\[|\$env:[A-Za-z_]+|env::var|(http|no)_proxy" -- src tools tests deploy bin</code></pre>
 
 	<h2>渡している所を探す</h2>
 	<p>サービスの定義と、子プロセスへ足している所。表の「渡している所」と突き合わせる。</p>
-	<pre><code class="language-powershell">git grep -n -E "&lt;env |AICHAT_[A-Z_]+:" -- deploy tools tests</code></pre>
+	<pre><code class="language-powershell">git grep -n -E "&lt;env |AICHAT_[A-Z_]+:|(http|no)_proxy" -- deploy tools tests</code></pre>
 
 	<div class="callout callout-warning">
 		<p><strong>cmd ・ bat は SJIS なので、<code>git grep</code> と Grep から漏れることがある。</strong>日本語を含まない変数名なら当たることが多いが、確実ではない。<code>text find</code> でも探す (2026-10-15 は、<code>AICHAT</code> を含む cmd ・ bat は 0 本だった。検索式が cmd を走査していることは、既知の語で確かめた)。</p>

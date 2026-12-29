@@ -17,6 +17,7 @@
  * Mac ・ Linux では走っているバイナリを unlink できる (実体は参照が切れるまで残る)。
  * 入れ替えに困らないので、この検証の対象にならない。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, unlinkSync } from 'node:fs';

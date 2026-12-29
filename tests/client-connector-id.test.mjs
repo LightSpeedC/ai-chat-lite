@@ -13,6 +13,7 @@
  * なぜ位置を固定するのか。オプションはコマンドの前にも後ろにも書けるため、
  * 探す側が場所を決め打ちできない。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';

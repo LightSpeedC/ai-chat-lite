@@ -17,6 +17,7 @@
  * 【実行ファイルが無ければ飛ばす】
  * Rust の道具が入っていない環境でも、他のテストは動かしたい。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

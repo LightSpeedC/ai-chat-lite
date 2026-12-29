@@ -9,6 +9,7 @@
  * 名前の衝突も守る。cmd.exe は PATHEXT の順 (.EXE が .CMD より先)で選ぶため、
  * 同じ名前の exe と cmd が両方あると、どちらが動くかがシェルによって変わる。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

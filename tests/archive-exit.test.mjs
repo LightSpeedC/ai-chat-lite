@@ -16,6 +16,7 @@
  * 【本番を触らない】
  * サーバーはこのプロセスの中に立てる。ポートは自動割当。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

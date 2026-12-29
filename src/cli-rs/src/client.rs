@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::http::{self, Request};
 use crate::json::{self, Json};
+use crate::proxy::Route;
 
 /// 接続先。`--url` はホストごと、`--port` は localhost のポートだけを変える
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +27,12 @@ pub enum CallError {
 	Unreachable { reason: String },
 	/// サーバーが断った (4xx ・ 5xx)。終了コードは 1
 	Rejected { status: u16, error: String, detail: Option<String> },
+	/// プロキシが断った。繋ぎ直しても同じ。終了コードは 1。`check` は、送る要求の
+	/// ときだけ入る。届いたかを、どのコマンドで確かめるか
+	Proxy { status: u16, check: Option<&'static str> },
+	/// プロキシへ送ったが、届いたか分からない。送り直すと同じ発言が 2 件になる
+	/// ので止まる。終了コードは 1。`status` は、答えを受け取れなかったとき `None`
+	Unsure { status: Option<u16>, check: &'static str },
 }
 
 /// `--url` ・ `--port` から接続先を決める。
@@ -98,15 +105,69 @@ pub fn verdict_of(status: u16) -> Verdict {
 	}
 }
 
+/// サーバーが 503 を返すときの `error`。src/server/maintenance-handler.mjs と同じ文にする。
+/// ずれると、プロキシを通したときにメンテナンス中と読めなくなる (tests/client-proxy.test.mjs が見る)
+const MAINTENANCE_ERROR: &str = "メンテナンス中です";
+
+/// プロキシを通した応答が、サーバーの答えの形をしているか。
+///
+/// サーバーの成功は JSON のオブジェクト、失敗は `error` を文字列で持つオブジェクト。
+/// 503 はメンテナンス中だけなので、文まで同じかを見る。同じ番号をプロキシも返す。
+/// 407・502・504 はこのサーバーが返さないので、中身を見ずにプロキシの答えとする。
+pub fn is_server_reply(status: u16, body: Option<&Json>) -> bool {
+	let error = body.and_then(|b| b.get("error")).and_then(|v| v.as_str());
+	match status {
+		407 | 502 | 504 => false,
+		200..=299 => matches!(body, Some(Json::Obj(_))),
+		503 => error == Some(MAINTENANCE_ERROR),
+		_ => error.is_some(),
+	}
+}
+
+/// 2 回送ると、2 件になる要求か。`/api/ack` は同じ位置を確定するだけなので、何度でもよい
+fn is_once_only(method: &str, path: &str) -> bool {
+	method == "POST" && path != "/api/ack"
+}
+
+/// 届いたか分からないときに、どのコマンドで確かめるか。
+/// 名前の変更と書庫の出し入れは、発言の並びだけでは分からない
+fn where_to_check(path: &str) -> &'static str {
+	match path {
+		"/api/admin/rename" | "/api/admin/archive" | "/api/admin/restore" => "recent・who・archives",
+		_ => "recent",
+	}
+}
+
+/// 失敗の理由として出す種類。読みの時間切れは、Linux では WouldBlock で返る。
+/// そのまま出すと「operation would block」となり、時間切れだと分からない
+fn reason_of(kind: std::io::ErrorKind) -> std::io::ErrorKind {
+	match kind {
+		std::io::ErrorKind::WouldBlock => std::io::ErrorKind::TimedOut,
+		other => other,
+	}
+}
+
+/// 1 往復の答え
+enum Reply {
+	/// サーバーの答え。本文が JSON でなければ空のオブジェクト
+	Server(u16, Json),
+	/// プロキシ自身の答え。番号だけを持ち、本文は持たない (画面に出さないため)
+	Proxy(u16),
+}
+
 /// サーバーとのやり取りを 1 つにまとめたもの
 pub struct Client {
 	pub base: Base,
+	/// 相手への道。直接か、プロキシを通すか (i261227-0a)
+	pub route: Route,
 	pub access_token: Option<String>,
 	/// 管理者トークン (i261124-02)。管理者の口 (/api/admin/exit・/api/admin/tokens) にだけ付ける
 	pub admin_token: Option<String>,
 	/// 繋ぎ直す回数。コマンドで変わる
 	pub retry_times: i64,
 	pub retry_interval_sec: i64,
+	/// プロキシを通すときの、1 回の読みの上限 (秒)。呼ぶ側が長さを渡さないときに使う
+	pub proxy_read_sec: i64,
 }
 
 impl Client {
@@ -117,7 +178,7 @@ impl Client {
 	}
 
 	/// API を 1 回叩く。繋ぎ直しはしない
-	fn call_once(&self, method: &str, path: &str, body: Option<&str>, timeout: Option<Duration>) -> std::io::Result<http::Response> {
+	fn call_once(&self, method: &str, path: &str, body: Option<&str>, timeout: Option<Duration>) -> Result<Reply, http::SendError> {
 		let mut headers = Vec::new();
 		if let Some(token) = &self.access_token {
 			headers.push(("X-AiChat-Access-Token".to_string(), token.clone()));
@@ -128,7 +189,7 @@ impl Client {
 				headers.push(("X-AiChat-Admin-Token".to_string(), token.clone()));
 			}
 		}
-		http::send(
+		let res = http::send(
 			&Request {
 				method,
 				path,
@@ -136,15 +197,28 @@ impl Client {
 				port: self.base.port,
 				headers,
 				body,
+				via: self.route.proxy(),
 			},
 			timeout,
-		)
+		)?;
+
+		let parsed = json::parse(&res.body).ok();
+		if self.route.proxy().is_some() && !is_server_reply(res.status, parsed.as_ref()) {
+			return Ok(Reply::Proxy(res.status));
+		}
+		Ok(Reply::Server(res.status, parsed.unwrap_or(Json::Obj(vec![]))))
 	}
 
 	/// API を叩き、JSON を返す。繋がらないときとメンテナンス中は繋ぎ直す。
 	///
 	/// `timeout` は読み書きの上限。long-poll では待つ長さより十分に長く取る。
+	/// プロキシを通すときは、渡さなくても上限を付ける。間の接続が黙って切れると、
+	/// 答えも失敗も来ないまま止まるため。
 	pub fn call(&self, method: &str, path: &str, body: Option<&str>, timeout: Option<Duration>) -> Result<Json, CallError> {
+		let proxied = self.route.proxy().is_some();
+		let timeout = timeout.or_else(|| proxied.then(|| Duration::from_secs(self.proxy_read_sec as u64)));
+		// 送り直せない要求なら、確かめる先
+		let check = is_once_only(method, path).then(|| where_to_check(path));
 		let mut announced = false;
 		let mut last_reason = String::new();
 
@@ -153,12 +227,33 @@ impl Client {
 				std::thread::sleep(Duration::from_secs(self.retry_interval_sec as u64));
 			}
 
-			let res = match self.call_once(method, path, body, timeout) {
-				Ok(res) => res,
-				Err(err) => {
-					last_reason = format!("繋がりません ({})", err.kind());
+			let (status, parsed) = match (self.call_once(method, path, body, timeout), check) {
+				(Ok(Reply::Server(status, parsed)), _) => (status, parsed),
+				// どれも、要求を渡した後に相手が切れたときにも返る (503 は Envoy)。渡す前に
+				// 断ったのかは番号では分からないので、送り直さない
+				(Ok(Reply::Proxy(status @ (502 | 503 | 504))), Some(check)) => return Err(CallError::Unsure { status: Some(status), check }),
+				(Ok(Reply::Proxy(status @ (502 | 503 | 504))), _) => {
+					last_reason = format!("プロキシが相手に繋げません ({})", status);
 					if !announced && self.retry_times > 0 {
-						eprintln!("サーバーに繋がりません: {}", self.base.display);
+						eprintln!("{}: {}", last_reason, self.base.display);
+						eprintln!("  {}繋ぎ直します", self.describe_retry());
+						announced = true;
+					}
+					continue;
+				}
+				// 407 は、プロキシが受け取る前に断っている。届いていないので、確かめる先は要らない
+				(Ok(Reply::Proxy(407)), _) => return Err(CallError::Proxy { status: 407, check: None }),
+				(Ok(Reply::Proxy(status)), check) => return Err(CallError::Proxy { status, check }),
+				(Err(err), Some(check)) if err.sent && proxied => return Err(CallError::Unsure { status: None, check }),
+				(Err(err), _) => {
+					let note = self.route.note();
+					last_reason = format!("繋がりません ({}{})", reason_of(err.error.kind()), note.map(|n| format!("、{}", n)).unwrap_or_default());
+					if !announced && self.retry_times > 0 {
+						eprintln!(
+							"サーバーに繋がりません: {}{}",
+							self.base.display,
+							note.map(|n| format!(" ({})", n)).unwrap_or_default()
+						);
 						eprintln!("  {}繋ぎ直します", self.describe_retry());
 						announced = true;
 					}
@@ -166,9 +261,7 @@ impl Client {
 				}
 			};
 
-			let parsed = json::parse(&res.body).unwrap_or(Json::Obj(vec![]));
-
-			match verdict_of(res.status) {
+			match verdict_of(status) {
 				Verdict::Done => return Ok(parsed),
 				Verdict::Retry(_) => {
 					let detail = parsed
@@ -186,7 +279,7 @@ impl Client {
 				}
 				Verdict::Rejected => {
 					return Err(CallError::Rejected {
-						status: res.status,
+						status,
 						error: parsed
 							.get("error")
 							.and_then(|v| v.as_str())
@@ -213,6 +306,9 @@ fn parse_port(raw: &str) -> Result<u16, String> {
 	}
 	Ok(value as u16)
 }
+
+#[cfg(test)]
+pub mod proxy_tests;
 
 #[cfg(test)]
 mod tests {
@@ -295,6 +391,49 @@ mod tests {
 	}
 
 	#[test]
+	fn プロキシの答えとサーバーの答えを見分ける() {
+		let is_server = |status: u16, body: &str| is_server_reply(status, json::parse(body).ok().as_ref());
+
+		// サーバーの成功は、どれも JSON のオブジェクト
+		assert!(is_server(200, r#"{"connectors":[]}"#));
+		// 200 でも、HTML (認証の画面など)や、オブジェクトでない JSON は違う
+		for body in ["<html></html>", "", "[]", "1", r#""ok""#] {
+			assert!(!is_server(200, body), "{}", body);
+		}
+
+		// サーバーの失敗は、必ず error を文字列で持つ
+		for status in [400, 403, 404, 500] {
+			assert!(is_server(status, r#"{"error":"理由"}"#), "{}", status);
+			for body in ["<html></html>", "", "{}", r#"{"message":"理由"}"#, r#"{"error":{"code":1}}"#] {
+				assert!(!is_server(status, body), "{} {}", status, body);
+			}
+		}
+
+		// サーバーの 503 はメンテナンス中だけで、文は決まっている。ほかの 503 は
+		// プロキシの答え。取り違えると、プロキシの文を画面に出してしまう
+		assert!(is_server(503, r#"{"error":"メンテナンス中です","detail":"入れ替え"}"#));
+		for body in [r#"{"error":"理由","detail":"詳しく"}"#, r#"{"detail":"メンテナンス中です"}"#, "{}", "<html></html>"] {
+			assert!(!is_server(503, body), "{}", body);
+		}
+
+		// 407・502・504 をこのサーバーは返さない。error があってもプロキシの答え。
+		// サーバーの断りと読むと、プロキシの名前の入った文を画面に出してしまう
+		for status in [407, 502, 504] {
+			assert!(!is_server(status, r#"{"error":"理由"}"#), "{}", status);
+		}
+	}
+
+	#[test]
+	fn 時間切れの理由はOSが違っても同じ() {
+		use std::io::ErrorKind;
+		// 読みの時間切れは、Windows では TimedOut、Linux では WouldBlock で返る
+		assert_eq!(reason_of(ErrorKind::WouldBlock).to_string(), ErrorKind::TimedOut.to_string());
+		for kind in [ErrorKind::TimedOut, ErrorKind::ConnectionRefused, ErrorKind::UnexpectedEof] {
+			assert_eq!(reason_of(kind), kind);
+		}
+	}
+
+	#[test]
 	fn 断られたら粘らない() {
 		// 書き方の誤りは、何度送っても同じ答えが返る
 		assert_eq!(verdict_of(400), Verdict::Rejected);
@@ -307,10 +446,12 @@ mod tests {
 	fn 繋ぎ直しの説明に合計の秒数を出す() {
 		let c = Client {
 			base: base(None, Some("8787")),
+			route: Route::Direct,
 			access_token: None,
 			admin_token: None,
 			retry_times: 6,
 			retry_interval_sec: 10,
+			proxy_read_sec: 60,
 		};
 		let text = c.describe_retry();
 		assert!(text.contains("10 秒おき"), "{}", text);
