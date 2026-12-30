@@ -59,7 +59,8 @@ export async function startCopied(root, { env = {}, args = [] } = {}) {
 	const port = await freePort();
 	if (port === 8787 || !resolve(root).startsWith(join(ROOT, 'tmp'))) throw new Error('写しの外では起動しない');
 
-	const child = spawn(process.execPath, [join(root, 'src', 'server', 'main.mjs'), ...args], {
+	// 本番は node で動く。bun は ipv6Only を守らず、本番の 2 つの待ち受けを同じポートで開けない
+	const child = spawn('node', [join(root, 'src', 'server', 'main.mjs'), ...args], {
 		cwd: root,
 		env: cleanEnv({ ...env, AICHAT_PORT: String(port) }),
 		stdio: ['ignore', 'pipe', 'pipe'],
