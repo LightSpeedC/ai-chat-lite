@@ -472,7 +472,7 @@ footer a {
 	<div class="inner">
 		<h1>ai-chat-lite 設計</h1>
 		<p class="lead">ローカルPC内で AI セッションと人間が同席する簡易チャットの設計</p>
-		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-27</p>
+		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-30</p>
 	</div>
 </div>
 
@@ -708,8 +708,8 @@ footer a {
 			</tr>
 			<tr>
 				<td class="nowrap"><a href="i261227-02-控えの警告.html">i261227-02 控えが止まったら警告する</a></td>
-				<td>本番の DB の定期の控えが、気づかれないまま 49 日間止まっていた。サーバが最新の控えの日時を見て、古ければログと画面で知らせ、<code>public</code> にも 1 日 1 回出す。<strong>計画の段階 (80・81 の 2 つが未決)</strong></td>
-				<td class="nowrap"><span class="badge b-todo">未</span></td>
+				<td>本番の DB の定期の控えが、気づかれないまま 49 日間止まっていた。サーバが最新の控えの日時を見て、古ければログと画面で知らせ、<code>public</code> にも 1 日 1 回出す。<strong>作った。本番のサーバの再起動は、i261227-03 と一緒に行う</strong></td>
+				<td class="nowrap"><span class="badge b-todo">着手</span></td>
 				<td class="nowrap"><a href="#ch03">データ設計</a> / <a href="#ch04">API</a></td>
 			</tr>
 			<tr>
@@ -1094,7 +1094,7 @@ CREATE INDEX connectors_ix_archived_seq  ON connectors(archived_seq);</code></pr
 			<tr><td class="nowrap"><code>join</code></td><td class="nowrap">サーバー</td><td>「project-a が参加しました」。オフラインか離脱の記録の後に繋ぎ直すと「project-a の接続が戻りました」</td></tr>
 			<tr><td class="nowrap"><code>leave</code></td><td class="nowrap">サーバー</td><td>「project-a が離脱しました」。知らせずに居なくなると「project-a がオフラインになりました」</td></tr>
 			<tr><td class="nowrap"><code>archive</code></td><td class="nowrap">サーバー</td><td>何をなぜ片付けたか。<code>ref_archived_seq</code> を伴う</td></tr>
-			<tr><td class="nowrap"><code>notice</code></td><td class="nowrap">サーバー</td><td>メンテナンスの開始と再開の案内</td></tr>
+			<tr><td class="nowrap"><code>notice</code></td><td class="nowrap">サーバー</td><td>メンテナンスの開始と再開の案内。本番の DB の控えが古いときの警告 (<code>public</code> に 1 日 1 回)</td></tr>
 		</tbody>
 	</table>
 	</div>
@@ -1554,7 +1554,11 @@ if (mode.journal_mode !== 'wal') {
 			<tr>
 				<td class="nowrap">GET</td><td class="nowrap"><code>/api/events</code></td>
 				<td class="nowrap"><code>connector_id</code> / <code>room_id</code> / <code>since</code></td>
-				<td>SSE。メッセージと在席の変化をブラウザへ送り続ける</td>
+				<td>SSE。メッセージと在席の変化をブラウザへ送り続ける。控えを見張っているときは、控えの状態 (<code>backup</code>) も、繋いだときと変わったときに送る</td>
+			</tr>
+			<tr>
+				<td class="nowrap">POST</td><td class="nowrap"><code>/api/backup-alert-shown</code></td><td class="nowrap">—</td>
+				<td>画面が、控えの警告の dialog を出したことを知らせる。まだ古ければ、その日の警告を <code>public</code> へ 1 回だけ出す</td>
 			</tr>
 			<tr>
 				<td class="nowrap">POST</td><td class="nowrap"><code>/api/leave</code></td><td class="nowrap"><code>connector_id</code></td>
@@ -1614,6 +1618,28 @@ if (mode.journal_mode !== 'wal') {
 	<p><code>env</code> は environment (環境)の略。<strong>繋いだ側が自分の居場所を確かめるためにある。</strong>テストは投稿の直前にこれを見て、<code>production</code> だったら投稿せずに止まる。画面はこれで色を変える (<a href="p260831-01-テスト環境の分離.html">テスト環境の分離</a>を参照)。</p>
 
 	<p>同じ内容を <strong>SSE の <code>version</code> イベントでも流す</strong>。画面は繋いだ瞬間に受け取るので、<code>/api/version</code> を別に叩かなくても環境が分かる。</p>
+
+	<h2>控えの見張り</h2>
+
+	<p>サーバーは 5 分ごとに <code>_backup/</code> の一覧を見て、最新の控えが古ければ知らせる。<strong>見張るのは、サービスとして起動し (<code>AICHAT_MANAGED=winsw</code>)、置き場が本番のときだけ</strong>である。それ以外は、見張らない理由をログに書く。</p>
+
+	<div class="tablewrap">
+	<table>
+		<thead>
+			<tr><th class="nowrap">控え</th><th class="nowrap">古いとする長さ</th><th>知らせる先</th></tr>
+		</thead>
+		<tbody>
+			<tr><td class="nowrap">毎時</td><td class="nowrap">3 時間</td><td>ログ・画面の帯・dialog・<code>public</code></td></tr>
+			<tr><td class="nowrap">毎日・毎週・毎月</td><td class="nowrap">3 日・10 日・35 日</td><td>ログ・画面の帯</td></tr>
+		</tbody>
+	</table>
+	</div>
+
+	<ul>
+		<li>PC が止まっていた間に古くなっただけのことが多いので、起きて 90 分 (24 時間を超えていれば 30 分) たつまでは古いとしない。<strong>そのため、サーバーを再起動した後も、控えが止まったまま、最長 90 分は帯が消える。</strong>消えたことを「直った」と読まない。</li>
+		<li><code>public</code> へは、画面が dialog を出したときと、18:00 以降で 24 時間を超えているときに、1 日 1 回だけ出す。</li>
+		<li>見張りが失敗しても、サーバーは落とさない。判定は <a href="i261227-02-控えの警告.html">i261227-02 の計画</a>にある。</li>
+	</ul>
 
 	<h2>画面を開いてから表示するまで</h2>
 
@@ -2306,6 +2332,9 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
     server/tables.mjs              … 版が作るテーブルの名前。store.mjs が確かめる一覧
     server/migrate.mjs             … 版を当てる。versions を作り、足りない分だけ順に当てる
     server/backup.mjs              … 控えを取る (VACUUM INTO)。世代を整理する
+    server/backup-watch.mjs        … 控えが古いかの判定と、知らせる時期。ファイルも DB も直に触らない
+    server/backup-alert.mjs        … 控えの見張りを、本番の置き場・public・画面につなぐ
+    server/place.mjs               … 2 つの置き場が同じフォルダかを、実体で比べる
     server/presence.mjs            … 在席 (status と activity)の判定。作業中の印を持つ
     server/config.mjs              … ポート等の既定値
     server/time.mjs                … JST の固定長文字列を作る
@@ -2329,6 +2358,7 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
     web/js/markdown.js             … 本文の変換。エスケープを先に済ませる
     web/js/stale.js                … 参加・離脱を画面から外す判定と、履歴を取る道
     web/js/activity.js             … 在席の印を何色で出すかの判定
+    web/js/backup-alert.js         … 控えが古いときの帯と dialog を、いつ出すか
     scripts/20_migrate/            … ver_NNNNNN/*.sql。DB の形の出どころ
     cli-rs/                        … Rust 版 CLI の原本 (Cargo プロジェクト。外部クレートを使わない)
   tests/
@@ -2456,7 +2486,7 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
 				<td class="nowrap"><code>AICHAT_MANAGED</code></td>
 				<td class="nowrap">サーバー</td>
 				<td class="nowrap">なし</td>
-				<td><strong>WinSW の XML が設定する目印。</strong>サービス経由で動いているかをサーバー自身が知るために使い、<code>/api/admin/exit</code> の応答で「再起動されるかどうか」を返し分ける</td>
+				<td><strong>WinSW の XML が設定する目印。</strong>サービス経由で動いているかをサーバー自身が知るために使い、<code>/api/admin/exit</code> の応答で「再起動されるかどうか」を返し分ける。控えの見張りも、サービスのときだけ始める</td>
 			</tr>
 			<tr>
 				<td class="nowrap"><code>AICHAT_NO_EXIT</code></td>
