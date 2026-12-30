@@ -32,16 +32,22 @@ before(async () => {
 after(() => stopServers(servers));
 afterEach(() => setBackupWatch(null));
 
-/** 控えが 1 本も無い見張り。awake 時間動かしたことにする */
-function deadWatch({ awakeHours = 2, connect = true } = {}) {
+/**
+ * 毎時の控えが 4 時間前で止まった見張り。2 時間動かしたことにする。
+ *
+ * 24 時間より古くすると、夕方以降に流したとき、dialog を待たずに public へ出てしまう。
+ */
+function deadWatch() {
+	const digits = new Date(Date.now() - 4 * HOUR + 9 * HOUR).toISOString().replace(/\D/g, '');
+	const hourly = { status: 'ok', files: [{ name: `chat-${digits.slice(0, 8)}-${digits.slice(8, 14)}.db.zip`, size: 1 }] };
 	// 実際の時刻で終わるように、前へずらした時計から始める
-	let shift = -awakeHours * HOUR;
+	let shift = -2 * HOUR;
 	const watch = connectBackupWatch({
-		readBackups: () => ({ hourly: EMPTY, daily: EMPTY, weekly: EMPTY, monthly: EMPTY }),
+		readBackups: () => ({ hourly, daily: EMPTY, weekly: EMPTY, monthly: EMPTY }),
 		now: () => Date.now() + shift,
 		log: quiet,
 	});
-	if (connect) setBackupWatch(watch);
+	setBackupWatch(watch);
 	for (; shift < 0; shift += HOUR / 12) watch.check();
 	shift = 0;
 	watch.check();
@@ -57,7 +63,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 /** SSE を開き、最初に届いたぶんを返す */
 async function firstEvents(query = 'room_id=public') {
 	const abort = new AbortController();
-	const res = await fetch(`${base}/api/events?${query}`, { headers: AUTH, signal: abort.signal });
+	// 届かなければ、いつまでも待たずに落とす
+	const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]);
+	const res = await fetch(`${base}/api/events?${query}`, { headers: AUTH, signal });
 	const reader = res.body.getReader();
 	const decoder = new TextDecoder();
 	let text = '';
@@ -93,7 +101,7 @@ test('繋いだときに、いまの控えの状態が届く。どのルーム�
 	const [state] = backupEvents(await sse.read('event: presence'));
 	sse.close();
 	assert.equal(state.alert, true);
-	assert.deepEqual(state.items.map((i) => [i.kind, i.reason]), [['hourly', 'none']]);
+	assert.deepEqual(state.items.map((i) => [i.kind, i.reason]), [['hourly', 'old']]);
 });
 
 test('繋いでいる間に状態が変わったら、その場で届く', async () => {
@@ -101,7 +109,7 @@ test('繋いでいる間に状態が変わったら、その場で届く', async
 	const sse = await firstEvents();
 	await sse.read('event: presence');
 	deadWatch();
-	const text = await sse.read('"reason":"none"');
+	const text = await sse.read('"reason":"old"');
 	sse.close();
 	assert.equal(backupEvents(text).at(-1).alert, true);
 });
@@ -140,7 +148,13 @@ test('文面を引用した発言が 51 件あっても、その日の分は 1 �
 });
 
 // touchConnector を呼ぶと、90 秒後に「オフラインになりました」が積まれる
-test('警告を出しても、ai-chat-lite が参加者として動いたことにならない', () => {
+test('警告を出しても、ai-chat-lite が参加者として動いたことにならない', async () => {
+	if (alerts().length === 0) {
+		deadWatch();
+		await shown();
+		await settle();
+	}
+	assert.equal(alerts().length, 1, '警告が出ていないと、確かめたことにならない');
 	assert.equal(store.getConnector('ai-chat-lite') ?? null, null);
 	assert.deepEqual(sweepOffline({ now: Date.now() + HOUR }).filter((id) => id === 'ai-chat-lite'), []);
 });

@@ -234,6 +234,41 @@ test('覚える場所が使えなくても、開いている間は 1 日 1 回�
 	assert.equal(p.opened, 1);
 });
 
+// 帰った後に開いたままだと、毎晩 0 時に全プロジェクトの待受けを起こす
+test('開いたまま日が変わっても、focus が無い間は知らせず、戻った focus で知らせる', async () => {
+	const p = setup();
+	p.alert.update(OLD);
+	await flush();
+	p.focused = false;
+	p.alert.update({ ...OLD, date: '2026/12/28' });
+	await flush();
+	assert.equal(p.sent, 1);
+	p.focused = true;
+	p.alert.onFocus();
+	await flush();
+	assert.equal(p.sent, 2);
+});
+
+// 書き直すたびに、ログの欄が下端へ動き、帯が読み上げられる
+test('文が変わらなければ、帯を書き直さない', () => {
+	const p = setup();
+	let writes = 0;
+	p.alert = createBackupAlert({
+		now: () => p.now, hasFocus: () => false, isBusy: () => false, setBand: () => { writes++; },
+		isOpen: () => false, openDialog() {}, closeDialog() {}, send: async () => {},
+		storage: { getItem: () => null, setItem() {} }, later() {},
+	});
+	p.alert.update(FINE);
+	p.alert.refresh();
+	assert.equal(writes, 0, '控えが正常な間は触らない');
+	p.alert.update(OLD);
+	p.alert.refresh();
+	p.alert.refresh();
+	assert.equal(writes, 1);
+	p.alert.update(FINE);
+	assert.equal(writes, 2);
+});
+
 test('経過の時間は、開いたままでも進む', () => {
 	const p = setup();
 	p.alert.update(OLD);

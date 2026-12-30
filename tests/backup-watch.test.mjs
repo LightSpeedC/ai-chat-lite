@@ -302,6 +302,105 @@ describe('見張り', () => {
 		assert.equal(w.posted.length, 0);
 	});
 
+	// 世代整理やウイルス対策が掴んだだけで、全プロジェクトの待受けを起こさない
+	test('読めない・無いは、90 分続くまで古いとしない', () => {
+		for (const hourly of [UNREADABLE, MISSING]) {
+			const w = setup();
+			const fresh = () => ok(file(w.now));
+			for (const hour of [14, 16, 18]) {
+				w.runTo(`2026/12/27 ${hour}:00`);
+				w.hourly = fresh();
+			}
+			w.hourly = hourly;
+			w.runTo('2026/12/27 19:25');
+			assert.deepEqual(w.watch.state().items, []);
+			assert.equal(w.count('WARN'), 0);
+			w.runTo('2026/12/27 19:40');
+			assert.equal(w.watch.state().items.length, 1);
+		}
+	});
+
+	test('警告の途中で 1 回読めなくても、dialog を閉じず、「戻った」と書かない', () => {
+		const w = setup();
+		w.runTo('2026/12/27 17:00');
+		const { hourly } = w;
+		const infos = w.count('INFO');
+		w.hourly = UNREADABLE;
+		w.runTo('2026/12/27 17:05');
+		assert.equal(w.watch.state().alert, true);
+		w.hourly = hourly;
+		w.runTo('2026/12/27 17:10');
+		assert.equal(w.count('WARN'), 1);
+		assert.equal(w.count('INFO'), infos);
+	});
+
+	// ログオフ中に古くなり、戻った直後に画面を見る場面。10 分ほどで控えが取れる
+	test('休止から戻った直後は、dialog を出しても、判定できるまで public へ出さない', () => {
+		const w = setup();
+		w.runTo('2026/12/27 17:00');
+		w.now = at('2026/12/27 21:00');
+		w.watch.noteShown();
+		assert.equal(w.watch.state().alert, true);
+		assert.equal(w.posted.length, 0);
+		w.runTo('2026/12/27 21:10');
+		w.hourly = ok(file(w.now));
+		w.runTo('2026/12/27 23:50');
+		assert.equal(w.posted.length, 0);
+	});
+
+	test('休止から戻っても控えが取れなければ、判定できた回で public へ出す', () => {
+		const w = setup();
+		w.runTo('2026/12/27 17:00');
+		w.now = at('2026/12/27 20:00');
+		w.watch.noteShown();
+		w.runTo('2026/12/27 21:25');
+		assert.equal(w.posted.length, 0);
+		w.runTo('2026/12/27 21:30');
+		assert.equal(w.posted.length, 1);
+	});
+
+	test('毎時が戻り、毎週が古いままなら、戻った分だけを INFO で書く', () => {
+		const w = setup();
+		w.rest = { weekly: ok(file(at('2026/12/10 00:02'))) };
+		w.runTo('2026/12/27 17:00');
+		const [warns, infos] = [w.count('WARN'), w.count('INFO')];
+		w.hourly = ok(file(w.now));
+		w.watch.check();
+		assert.equal(w.count('WARN'), warns);
+		assert.equal(w.count('INFO'), infos + 1);
+		assert.match(w.logs.at(-1)[1], /戻りました.*毎時/);
+		assert.deepEqual(w.watch.state().items.map((i) => i.kind), ['weekly']);
+	});
+
+	test('古かった毎週がフォルダごと消えても、「戻った」としない', () => {
+		const w = setup();
+		w.rest = { weekly: ok(file(at('2026/12/10 00:02'))) };
+		w.runTo('2026/12/27 14:00');
+		w.rest = { weekly: MISSING };
+		w.runTo('2026/12/27 14:30');
+		assert.deepEqual(w.watch.state().items.map((i) => i.kind), ['weekly']);
+	});
+
+	test('数えなかった控えは、1 日 1 行だけログに書く', () => {
+		const w = setup();
+		w.hourly = ok(file(at('2026/12/27 12:00')), file(at('2026/12/27 12:30'), 0));
+		w.runTo('2026/12/27 14:00');
+		assert.equal(w.logs.filter(([, text]) => /数えません/.test(text)).length, 1);
+	});
+
+	test('1 本も無い区分は、始めたときに 1 行だけ書く', () => {
+		const lines = [];
+		const now = at('2026/12/27 12:00');
+		const watch = createBackupWatch({
+			now: () => now, readBackups: () => readings(ok(file(now)), now, { monthly: MISSING }),
+			wasPostedToday: () => false, post() {}, onChange() {},
+			log: { info: (text) => lines.push(text), warn() {}, error() {} },
+		});
+		watch.check();
+		watch.check();
+		assert.equal(lines.filter((text) => /1 本も無い.*毎月/.test(text)).length, 1);
+	});
+
 	test('1 本も無いときは、dialog と public にも出す', () => {
 		const w = setup();
 		w.hourly = ok();
@@ -332,6 +431,18 @@ describe('失敗しても落とさない', () => {
 		assert.equal(w.posted.length, 0);
 		w.postFails = null;
 		w.runTo('2026/12/27 16:15');
+		assert.equal(w.posted.length, 1);
+	});
+
+	// 画面はもう「届いた」と覚えているので、ここで忘れるとその日の分が抜ける
+	test('知らせが来た回に一覧を読めなくても、次の回で出す', () => {
+		const w = setup();
+		w.runTo('2026/12/27 16:00');
+		w.readFails = new Error('読めません');
+		w.watch.noteShown();
+		assert.equal(w.posted.length, 0);
+		w.readFails = null;
+		w.runTo('2026/12/27 16:05');
 		assert.equal(w.posted.length, 1);
 	});
 

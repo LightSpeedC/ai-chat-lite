@@ -8,6 +8,7 @@
  * (古いサーバの代わり)。画面が「dialog を出した」と知らせるたびに、shown を 1 行書く。
  * 標準入力が閉じたら終わる。
  */
+import { rmSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,10 +16,12 @@ import { fileURLToPath } from 'node:url';
 import { prepareTestDb } from '../../../tests/helpers/prepare-db.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-await prepareTestDb(join(root, 'tmp', '_data', `ui-backup-alert-${process.pid}`));
+const dataDir = join(root, 'tmp', '_data', `ui-backup-alert-${process.pid}`);
+await prepareTestDb(dataDir);
 
 const { startServers, setBackupWatch } = await import('../../../src/server/server.mjs');
 const { publishBackup } = await import('../../../src/server/hub.mjs');
+const { closeDb } = await import('../../../src/server/store.mjs');
 const { TEST_ACCESS_TOKEN } = await import('../../../src/server/config.mjs');
 
 const servers = await startServers(0, ['127.0.0.1']);
@@ -31,4 +34,6 @@ for await (const line of createInterface({ input: process.stdin })) {
 	if (state) publishBackup(state);
 	say('ok');
 }
+closeDb();
+rmSync(dataDir, { recursive: true, force: true });
 process.exit(0);

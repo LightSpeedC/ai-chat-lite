@@ -60,6 +60,7 @@ export function alertText(state, now) {
  */
 export function createBackupAlert({ now, hasFocus, isBusy, setBand, openDialog, closeDialog, isOpen, send, storage, later }) {
 	let state = null;
+	let bandText = '';        // いま帯に出している文
 	let waiting = false;      // もう一度見る予約がある
 	let sending = false;
 	let closingBySelf = false; // 控えが戻って自動で閉じる途中
@@ -101,8 +102,8 @@ export function createBackupAlert({ now, hasFocus, isBusy, setBand, openDialog, 
 	function consider() {
 		if (!state?.alert) return;
 		if (isOpen()) {
-			// 開いたまま日が変わった。新しい日の分も出したことになる
-			remember('shown', state.date);
+			// 開いたまま日が変わった。見ている人がいれば、新しい日の分も出したことになる
+			if (hasFocus()) remember('shown', state.date);
 		} else if (!did('closed', state.date) && hasFocus()) {
 			if (isBusy()) {
 				wait();
@@ -123,8 +124,12 @@ export function createBackupAlert({ now, hasFocus, isBusy, setBand, openDialog, 
 		});
 	}
 
+	/** 文が変わったときだけ書く。書くたびにログの欄が動き、帯が読み上げられるため */
 	function refresh() {
-		if (state) setBand(alertText(state, now()));
+		const text = alertText(state, now());
+		if (text === bandText) return;
+		bandText = text;
+		setBand(text);
 	}
 
 	return {

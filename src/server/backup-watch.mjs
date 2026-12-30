@@ -195,62 +195,101 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 	let awakeSince = null;  // 続けて動き始めた時刻
 	let lastCheck = null;
 	let stale = {};         // 区分 → { reason, newest }。古いものだけ
+	let mainJudged = false; // 直近の回で、毎時を「古い」と判定できたか (前の状態を保っただけなら false)
+	const troubleSince = {}; // 区分 → 「読めない・無い」が始まった時刻
 	let state = { date: dateOf(now()), alert: false, items: [] };
-	let warned = '';        // 最後に WARN を書いた日付と中身
 	let postedDate = '';    // public にあると分かっている日付
 	let wantedDate = '';    // dialog が出て、public に出すと決めた日付
-	const failed = new Map(); // 失敗の種類 → 最後にログへ書いた日付
+	const written = new Map(); // 1 日 1 行だけ書くもの → 最後に書いた日付
 	let timer = null;
 
-	/** 失敗を受け止める。同じ種類は 1 日 1 行だけ書く */
+	/** 同じ種類の行は、1 日 1 回だけ書く */
+	function writeDaily(what, write) {
+		const today = dateOf(now());
+		if (written.get(what) === today) return;
+		written.set(what, today);
+		write();
+	}
+
+	/** 失敗を受け止める */
 	function guard(what, fn) {
 		try {
 			return { ok: true, value: fn() };
 		} catch (err) {
-			const today = dateOf(now());
-			if (failed.get(what) !== today) {
-				failed.set(what, today);
-				log.error(`控えの見張り: ${what}に失敗しました: ${err?.message ?? err}`);
-			}
+			writeDaily(what, () => log.error(`控えの見張り: ${what}に失敗しました: ${err?.message ?? err}`));
 			return { ok: false };
 		}
 	}
 
+	/**
+	 * 「読めない・無い」は、それが 90 分続くまで判定しない。
+	 * ウイルス対策が掴んだだけの 1 回で、帯や public に出さないため。
+	 */
+	function settle(kind, { verdict, reason }, at) {
+		if (reason !== 'unreadable' && reason !== 'none') {
+			delete troubleSince[kind];
+			return verdict;
+		}
+		troubleSince[kind] ??= at;
+		return at - troubleSince[kind] < AWAKE_MS ? 'pending' : verdict;
+	}
+
 	function look() {
 		const at = now();
+		const first = lastCheck === null;
 		// 時計が戻ったときも数え直す
-		if (lastCheck === null || at - lastCheck > SLEEP_GAP_MS || at < lastCheck) awakeSince = at;
+		if (first || at - lastCheck > SLEEP_GAP_MS || at < lastCheck) awakeSince = at;
 		lastCheck = at;
+		mainJudged = false;
 
 		const judged = judgeBackup({ readings: read(), now: at, awakeMs: at - awakeSince });
 		const next = {};
-		for (const [kind, { verdict, reason, newest }] of Object.entries(judged)) {
-			if (verdict === 'stale') next[kind] = { reason, newest };
-			else if (verdict === 'pending' && stale[kind]) next[kind] = stale[kind];
+		for (const [kind, one] of Object.entries(judged)) {
+			const verdict = settle(kind, one, at);
+			if (verdict === 'stale') next[kind] = { reason: one.reason, newest: one.newest };
+			// 判定できない間と、古かった区分が空になったときは、前のまま。「戻った」のは新しい控えを見たときだけ
+			else if (stale[kind] && (verdict === 'pending' || one.newest === null)) next[kind] = stale[kind];
+			if (kind === MAIN_KIND) mainJudged = verdict === 'stale';
 		}
-		stale = next;
-		report(at);
+		describeOdd(judged, first);
+		report(next, at);
+	}
+
+	/** 判定に出ないが、あとから調べるときに要ることを書く */
+	function describeOdd(judged, first) {
+		const ignored = Object.entries(judged).flatMap(([kind, { ignored: names }]) => names.map((name) => `${kind}/${name}`));
+		if (ignored.length > 0) {
+			writeDaily('数えない控え', () => log.info(`控えの見張り: 大きさが 0 か、日時が先の控えは数えません: ${ignored.join('・')}`));
+		}
+		const empty = Object.keys(judged).filter((kind) => kind !== MAIN_KIND && judged[kind].newest === null);
+		if (first && empty.length > 0) {
+			log.info(`控えの見張り: まだ 1 本も無い区分: ${empty.map((kind) => KINDS[kind].label).join('・')}`);
+		}
 	}
 
 	/** ログに書き、変わっていれば画面へ配る */
-	function report(at) {
+	function report(next, at) {
+		const gone = Object.keys(stale).filter((kind) => !next[kind]);
+		const added = Object.keys(next).filter((kind) => stale[kind]?.reason !== next[kind].reason);
+		stale = next;
+
 		const items = Object.entries(stale).map(([kind, one]) => ({ kind, label: KINDS[kind].label, ...one }));
 		const main = stale[MAIN_KIND];
 		const before = JSON.stringify(state);
+		const newDay = state.date !== dateOf(at);
 		state = { date: dateOf(at), alert: Boolean(main) && main.reason !== 'unreadable', items };
 
-		const key = items.length > 0 ? `${state.date} ${items.map((i) => `${i.kind}:${i.reason}`).join(' ')}` : '';
-		if (key !== warned) {
-			if (key) log.warn(`控えが古くなっています。${items.map((i) => describeItem(i, at)).join(' / ')}`);
-			else log.info('控えが戻りました');
-			warned = key;
+		if (gone.length > 0) log.info(`控えが戻りました: ${gone.map((kind) => KINDS[kind].label).join('・')}`);
+		if (added.length > 0 || (newDay && items.length > 0)) {
+			log.warn(`控えが古くなっています。${items.map((i) => describeItem(i, at)).join(' / ')}`);
 		}
 		if (JSON.stringify(state) !== before) guard('画面への知らせ', () => onChange(state));
 	}
 
 	/** 条件がそろっていれば public へ出す。出せなければ、次の回でもう一度試す */
 	function postIfDue() {
-		if (!state.alert) return;
+		// 休止から戻った直後は、10 分ほどで控えが取れる。判定できるまで待つ
+		if (!state.alert || !mainJudged) return;
 		const at = now();
 		const today = dateOf(at);
 		if (postedDate === today) return;
@@ -276,9 +315,11 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 		state: () => state,
 		/** 画面が dialog を出した。見直してから、その日の分がまだなら public へ出す */
 		noteShown() {
-			if (!guard('控えの確認', look).ok || !state.alert) return;
-			wantedDate = state.date;
-			guard('public の判定', postIfDue);
+			const looked = guard('控えの確認', look).ok;
+			if (!state.alert) return;
+			// 画面は「届いた」と覚える。いま出せなくても、次の回で出せるように覚えておく
+			wantedDate = dateOf(now());
+			if (looked) guard('public の判定', postIfDue);
 		},
 		start() {
 			if (timer) return;
