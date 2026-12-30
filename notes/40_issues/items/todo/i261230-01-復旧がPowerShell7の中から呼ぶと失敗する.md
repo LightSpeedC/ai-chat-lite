@@ -15,6 +15,7 @@ created: 2026-12-30
 - 失敗: `Expand-Archive : Cannot find an overload for "ExtractToDirectory" and the argument count: "3".` (`restore.ps1` 221 行)
 - 同じ試験を、`PSModulePath` を外して流すと通る。
 - 原因の見込み: PowerShell 7 の `PSModulePath` が Windows PowerShell 5.1 に引き継がれ、5.1 が 7 用の `Microsoft.PowerShell.Archive` を読む (読んだモジュールの場所は確かめていない)。
+- 開発の PC でも、12/29 に同じ試験が同じ形で落ち、`PSModulePath` をユーザとシステムの値に戻すと通った (chat の発言 m261230-22)。この PC だけの事情ではない。
 
 ### 影響
 
