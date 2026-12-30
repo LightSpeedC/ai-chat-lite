@@ -24,6 +24,8 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 export function comparePlaces(a, b) {
 	try {
 		if (!isUsable(a) || !isUsable(b)) return 'unreadable';
+		// 書き方が同じなら、実体を調べるまでもない。調べられないフォルダでも答えられる
+		if (keyOf(resolve(a)) === keyOf(resolve(b)) && !a.includes('\0')) return 'same';
 		const realA = realPlace(a);
 		const realB = realPlace(b);
 		const keyA = keyOf(realA);
@@ -82,14 +84,14 @@ function isInside(inner, outer) {
 	return inner.startsWith(outer.endsWith(sep) ? outer : outer + sep);
 }
 
-/** フォルダの番号。無いか、番号を持たないファイルシステムなら空 */
+/**
+ * フォルダの番号。無いか、番号を持たないファイルシステムなら空。
+ *
+ * 「無い」以外の失敗は投げる。空にすると、本番の置き場を「別」と答えうる。
+ */
 function idOf(path) {
-	try {
-		const { dev, ino } = statSync(path, { bigint: true });
-		return ino === 0n ? '' : `${dev}:${ino}`;
-	} catch {
-		return '';
-	}
+	const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+	return !stat || stat.ino === 0n ? '' : `${stat.dev}:${stat.ino}`;
 }
 
 /** 親のどれかが、その番号のフォルダか */

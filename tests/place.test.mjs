@@ -61,10 +61,28 @@ test('ジャンクション (リンク) をたどって「同じ」', () => {
 	assert.equal(comparePlaces(join(link, 'not-yet', 'deep'), prod), 'nested');
 });
 
+/** 管理共有 (\\localhost\C$) での書き方。フォルダの番号で比べないと、別の場所に見える */
+test('管理共有から渡しても「同じ」', { skip: !isWin }, (t) => {
+	const share = (path) => `\\\\localhost\\${path[0]}$${path.slice(2)}`;
+	if (!existsSync(share(prod))) return t.skip('管理共有に届かない');
+	assert.equal(comparePlaces(share(prod), prod), 'same');
+	assert.equal(comparePlaces(join(share(prod), 'inner'), prod), 'nested');
+	assert.equal(comparePlaces(prod, join(share(prod), 'inner')), 'nested');
+	assert.equal(comparePlaces(join(share(root), 'elsewhere'), prod), 'other');
+});
+
 test('subst のドライブから渡しても「同じ」', { skip: !isWin }, (t) => {
-	const letter = [...'QRSUVWXYZ'].map((c) => `${c}:`).find((d) => !existsSync(`${d}\\`));
+	// 切断中のネットワークドライブは「無い」に見えるが、subst は断る。割り当てられるまで試す
+	const letter = [...'QRSUVWXYZ'].map((c) => `${c}:`).find((d) => {
+		if (existsSync(`${d}\\`)) return false;
+		try {
+			execFileSync('subst', [d, root], { stdio: 'ignore' });
+			return true;
+		} catch {
+			return false;
+		}
+	});
 	if (!letter) return t.skip('空いているドライブが無い');
-	execFileSync('subst', [letter, root]);
 	try {
 		assert.equal(comparePlaces(`${letter}\\_data`, prod), 'same');
 		assert.equal(comparePlaces(`${letter}\\elsewhere`, prod), 'other');
@@ -115,6 +133,16 @@ test('先が無いリンクは「読めない」', () => {
 	rmSync(gone, { recursive: true });
 	assert.equal(comparePlaces(link, prod), 'unreadable');
 	assert.equal(comparePlaces(join(link, 'deep'), prod), 'unreadable');
+});
+
+/*
+ * 実体を調べられなくても、書き方が同じなら同じ場所である。ここで「読めない」を返すと、
+ * 本番のサービスで控えの見張りが動かなくなる
+ */
+test('実体を調べられないフォルダでも、書き方が同じなら「同じ」', () => {
+	const link = join(root, 'dangling');
+	assert.equal(comparePlaces(link, link), 'same');
+	assert.equal(comparePlaces(`${link}/`, link), 'same');
 });
 
 // config.mjs が読み込みの途中で呼ぶ。例外を出すと、控えと CLI まで止まる
