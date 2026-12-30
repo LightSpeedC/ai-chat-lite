@@ -137,6 +137,13 @@ export function publishPresence(presenceList) {
 	}
 }
 
+/** 控えの状態の変化を、ルームを問わず SSE の相手に伝える (i261227-02) */
+export function publishBackup(state) {
+	for (const client of [...sseClients]) {
+		client.send('backup', state);
+	}
+}
+
 export function addSseClient(client) {
 	sseClients.add(client);
 }

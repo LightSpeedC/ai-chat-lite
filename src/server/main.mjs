@@ -93,10 +93,23 @@ if (upgraded.applied.length > 0) {
 }
 
 // ここで初めて DB が開かれる
-const { takeOver, stopServers, announceResumed } = await import('./server.mjs');
+const { takeOver, stopServers, announceResumed, setBackupWatch } = await import('./server.mjs');
 
 takeOver(servers);
 log.info('通常の応答に切り替えました');
+
+/*
+ * 控えの見張りを始める (i261227-02)。
+ *
+ * 読み込みと組み立てに失敗しても、サーバーは止めない。止めると、控えが止まったことを
+ * 知らせる仕組みのせいで、WinSW が 10 秒おきに起動し直し続ける。
+ */
+try {
+	const { startBackupWatch } = await import('./backup-alert.mjs');
+	setBackupWatch(startBackupWatch());
+} catch (err) {
+	log.error(`控えの見張りを始められません: ${err?.message ?? err}`);
+}
 
 // 止まっていたことは、書かないと誰にも分からない。読んだ位置は保たれるので取りこぼしは無い
 if (waited) announceResumed(info.since);
