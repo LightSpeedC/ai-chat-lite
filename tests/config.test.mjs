@@ -10,7 +10,8 @@ import { dirname, join } from 'node:path';
  */
 async function loadConfig(env = {}) {
 	const saved = { ...process.env };
-	for (const key of ['AICHAT_PORT', 'AICHAT_DATA']) delete process.env[key];
+	// AICHAT_ALLOWED_HOSTS は、本番の PC ではシステムの環境変数にある。残すとログの行数が変わる
+	for (const key of ['AICHAT_PORT', 'AICHAT_DATA', 'AICHAT_ALLOWED_HOSTS']) delete process.env[key];
 	Object.assign(process.env, env);
 	const mod = await import(`../src/server/config.mjs?case=${Math.random()}`);
 	process.env = saved;
