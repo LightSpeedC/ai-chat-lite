@@ -11,6 +11,7 @@
 import { renderBody, escapeText } from './markdown.js';
 import { isStaleSystem, historyPath } from './stale.js';
 import { activityOf, ACTIVITY_LABEL } from './activity.js';
+import { createBackupAlert, INPUT_PAUSE_MS, RETRY_MS } from './backup-alert.js';
 
 const HISTORY_LIMIT = 50;
 
@@ -46,6 +47,9 @@ const el = {
 	archivesBody: document.getElementById('archives-body'),
 	restoreDialog: document.getElementById('restore-dialog'),
 	restoreTarget: document.getElementById('restore-target'),
+	backupBand: document.getElementById('backup-band'),
+	backupDialog: document.getElementById('backup-dialog'),
+	backupText: document.getElementById('backup-text'),
 };
 
 let connectorId = '';
@@ -385,6 +389,7 @@ function connectEvents() {
 	});
 	source.addEventListener('presence', (e) => renderConnectors(JSON.parse(e.data)));
 	source.addEventListener('version', (e) => checkVersion(JSON.parse(e.data)));
+	source.addEventListener('backup', (e) => backupAlert.update(JSON.parse(e.data)));
 
 	/*
 	 * 切れている間に届いた分が多すぎて、サーバーが途中で流すのをやめた。
@@ -764,6 +769,48 @@ function confirmRestore(a) {
 }
 
 el.openArchives.addEventListener('click', openArchives);
+
+// --- 控えが古いときの知らせ (i261227-02) ---
+
+let composing = false;   // 日本語の変換中
+let lastInputAt = 0;
+
+/** 帯を出し入れする。ログの欄の高さが変わるので、いちばん下を見ていたら合わせ直す */
+function setBackupBand(text) {
+	const stick = isAtBottom();
+	el.backupBand.textContent = text ? `⚠️ ${text}` : '';
+	el.backupBand.hidden = !text;
+	el.backupText.textContent = text;
+	if (stick) el.log.scrollTop = el.log.scrollHeight;
+}
+
+const backupAlert = createBackupAlert({
+	now: () => Date.now(),
+	hasFocus: () => document.hasFocus(),
+	isBusy: () =>
+		composing ||
+		Date.now() - lastInputAt < INPUT_PAUSE_MS ||
+		document.querySelector('dialog[open]:not(#backup-dialog)') !== null,
+	setBand: setBackupBand,
+	openDialog: () => el.backupDialog.showModal(),
+	closeDialog: () => el.backupDialog.close(),
+	isOpen: () => el.backupDialog.open,
+	send: () => api('/api/backup-alert-shown', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: '{}',
+	}),
+	storage: localStorage,
+	later: (fn) => setTimeout(fn, RETRY_MS),
+});
+
+document.addEventListener('compositionstart', () => { composing = true; });
+document.addEventListener('compositionend', () => { composing = false; });
+document.addEventListener('keydown', () => { lastInputAt = Date.now(); });
+window.addEventListener('focus', () => backupAlert.onFocus());
+el.backupDialog.addEventListener('close', () => backupAlert.onClosed());
+// 「(5 時間)」を進める
+setInterval(() => backupAlert.refresh(), 60 * 1000);
 
 // --- ID の決定 ---
 

@@ -162,6 +162,20 @@ body {
 	color: #fff;
 }
 
+/* ---------- 控えが古いときの帯 ---------- */
+
+/* 切断の帯 (橙) と取り違えないよう、色も場所も分ける。語だけでも分かる文にしてある */
+.backup-band {
+	flex-shrink: 0;
+	padding: 7px 22px;
+	background: #fdecec;
+	color: #8a1a1d;
+	border-bottom: 2px solid #e05a5c;
+	font-size: 0.92em;
+	font-weight: 700;
+	overflow-wrap: anywhere;
+}
+
 /* ---------- 全体の骨組み ---------- */
 
 .layout {
@@ -697,6 +711,21 @@ dialog button {
 /* 一覧は横に長い。既定の dialog より広くする */
 dialog.wide {
 	width: min(920px, 92vw);
+}
+
+/* 文が長い。上限が無いと、画面いっぱいに 1 行で伸びる */
+#backup-dialog {
+	width: min(520px, 92vw);
+}
+
+#backup-dialog h2:focus {
+	outline: none;
+}
+
+#backup-text {
+	color: #8a1a1d;
+	background: transparent;
+	font-weight: 700;
 }
 
 dialog .tablewrap {
