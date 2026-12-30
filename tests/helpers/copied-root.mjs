@@ -11,7 +11,7 @@
 import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -57,7 +57,9 @@ export function cleanEnv(extra = {}) {
  */
 export async function startCopied(root, { env = {}, args = [] } = {}) {
 	const port = await freePort();
-	if (port === 8787 || !resolve(root).startsWith(join(ROOT, 'tmp'))) throw new Error('写しの外では起動しない');
+	const inside = (path, base) => resolve(path).toLowerCase().startsWith((resolve(base) + sep).toLowerCase());
+	if (port === 8787 || !inside(root, join(ROOT, 'tmp'))) throw new Error('写しの外では起動しない');
+	if (env.AICHAT_DATA && !inside(env.AICHAT_DATA, root)) throw new Error('写しの外の置き場では起動しない');
 
 	// 本番は node で動く。bun は ipv6Only を守らず、本番の 2 つの待ち受けを同じポートで開けない
 	const child = spawn('node', [join(root, 'src', 'server', 'main.mjs'), ...args], {
@@ -71,7 +73,10 @@ export async function startCopied(root, { env = {}, args = [] } = {}) {
 		stream.setEncoding('utf8');
 		stream.on('data', (chunk) => { output += chunk; });
 	}
-	const exited = new Promise((done) => child.once('exit', done));
+	// 後片付けが走らずに試験が終わっても、LAN に開いたまま残さない
+	const kill = () => child.kill();
+	process.once('exit', kill);
+	const exited = new Promise((done) => child.once('exit', done)).then(() => process.off('exit', kill));
 	return {
 		base: `http://127.0.0.1:${port}`,
 		output: () => output,

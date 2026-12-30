@@ -1637,8 +1637,9 @@ if (mode.journal_mode !== 'wal') {
 
 	<ul>
 		<li>PC が止まっていた間に古くなっただけのことが多いので、起きて 90 分 (24 時間を超えていれば 30 分) たつまでは古いとしない。<strong>そのため、サーバーを再起動した後も、控えが止まったまま、最長 90 分は帯が消える。</strong>消えたことを「直った」と読まない。</li>
-		<li><code>public</code> へは、画面が dialog を出したときと、18:00 以降で 24 時間を超えているときに、1 日 1 回だけ出す。</li>
-		<li>見張りが失敗しても、サーバーは落とさない。判定は <a href="i261227-02-控えの警告.html">i261227-02 の計画</a>にある。</li>
+		<li><code>public</code> へは、画面が dialog を出したときと、18:00 以降で 24 時間を超えているときに、1 日 1 回だけ出す。休止から戻った直後は、判定できるまで待つ。</li>
+		<li>控えが 1 本も無い・置き場を読めないときは、それが 90 分続いてから知らせる。</li>
+		<li>見張りが失敗しても、サーバーは落とさない。決めた理由は <a href="i261227-02-控えの警告.html">i261227-02 の計画</a>にある。</li>
 	</ul>
 
 	<h2>画面を開いてから表示するまで</h2>
@@ -2332,7 +2333,7 @@ let s = src.replace(/&amp;/g, '&amp;amp;')
     server/tables.mjs              … 版が作るテーブルの名前。store.mjs が確かめる一覧
     server/migrate.mjs             … 版を当てる。versions を作り、足りない分だけ順に当てる
     server/backup.mjs              … 控えを取る (VACUUM INTO)。世代を整理する
-    server/backup-watch.mjs        … 控えが古いかの判定と、知らせる時期。ファイルも DB も直に触らない
+    server/backup-watch.mjs        … 控えが古いかの判定と、知らせる時期。_backup/ は読むだけで、DB は直に触らない
     server/backup-alert.mjs        … 控えの見張りを、本番の置き場・public・画面につなぐ
     server/place.mjs               … 2 つの置き場が同じフォルダかを、実体で比べる
     server/presence.mjs            … 在席 (status と activity)の判定。作業中の印を持つ

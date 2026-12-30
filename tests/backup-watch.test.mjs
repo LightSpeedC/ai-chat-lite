@@ -381,6 +381,32 @@ describe('見張り', () => {
 		assert.deepEqual(w.watch.state().items.map((i) => i.kind), ['weekly']);
 	});
 
+	// 毎月だと、次の控えができるまで 1 か月「読めません」が残る
+	test('読めなかった区分が読めるようになれば、中が空でも「読めない」を消す', () => {
+		const w = setup();
+		const fresh = () => ok(file(w.now));
+		w.rest = { monthly: UNREADABLE };
+		for (const hour of [13, 14, 15]) {
+			w.runTo(`2026/12/27 ${hour}:00`);
+			w.hourly = fresh();
+		}
+		assert.deepEqual(w.watch.state().items.map((i) => i.kind), ['monthly']);
+		w.rest = { monthly: MISSING };
+		w.runTo('2026/12/27 15:10');
+		assert.deepEqual(w.watch.state().items, []);
+	});
+
+	test('読めない区分を、始めのログで「1 本も無い」と書かない', () => {
+		const lines = [];
+		const now = at('2026/12/27 12:00');
+		createBackupWatch({
+			now: () => now, readBackups: () => readings(ok(file(now)), now, { monthly: UNREADABLE }),
+			wasPostedToday: () => false, post() {}, onChange() {},
+			log: { info: (text) => lines.push(text), warn() {}, error() {} },
+		}).check();
+		assert.deepEqual(lines.filter((text) => /1 本も無い/.test(text)), []);
+	});
+
 	test('数えなかった控えは、1 日 1 行だけログに書く', () => {
 		const w = setup();
 		w.hourly = ok(file(at('2026/12/27 12:00')), file(at('2026/12/27 12:30'), 0));

@@ -248,7 +248,7 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 			const verdict = settle(kind, one, at);
 			if (verdict === 'stale') next[kind] = { reason: one.reason, newest: one.newest };
 			// 判定できない間と、古かった区分が空になったときは、前のまま。「戻った」のは新しい控えを見たときだけ
-			else if (stale[kind] && (verdict === 'pending' || one.newest === null)) next[kind] = stale[kind];
+			else if (stale[kind] && (verdict === 'pending' || (one.newest === null && stale[kind].reason === 'old'))) next[kind] = stale[kind];
 			if (kind === MAIN_KIND) mainJudged = verdict === 'stale';
 		}
 		describeOdd(judged, first);
@@ -261,7 +261,7 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 		if (ignored.length > 0) {
 			writeDaily('数えない控え', () => log.info(`控えの見張り: 大きさが 0 か、日時が先の控えは数えません: ${ignored.join('・')}`));
 		}
-		const empty = Object.keys(judged).filter((kind) => kind !== MAIN_KIND && judged[kind].newest === null);
+		const empty = Object.keys(judged).filter((kind) => kind !== MAIN_KIND && judged[kind].newest === null && judged[kind].reason !== 'unreadable');
 		if (first && empty.length > 0) {
 			log.info(`控えの見張り: まだ 1 本も無い区分: ${empty.map((kind) => KINDS[kind].label).join('・')}`);
 		}
