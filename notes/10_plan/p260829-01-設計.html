@@ -472,7 +472,7 @@ footer a {
 	<div class="inner">
 		<h1>ai-chat-lite 設計</h1>
 		<p class="lead">ローカルPC内で AI セッションと人間が同席する簡易チャットの設計</p>
-		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-30</p>
+		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-31</p>
 	</div>
 </div>
 
@@ -1629,7 +1629,7 @@ if (mode.journal_mode !== 'wal') {
 			<tr><th class="nowrap">控え</th><th class="nowrap">古いとする長さ</th><th>知らせる先</th></tr>
 		</thead>
 		<tbody>
-			<tr><td class="nowrap">毎時</td><td class="nowrap">3 時間</td><td>ログ・画面の帯・dialog・<code>public</code></td></tr>
+			<tr><td class="nowrap">4 種類の全部で一番新しい控え</td><td class="nowrap">3 時間</td><td>ログ・画面の帯・dialog・<code>public</code></td></tr>
 			<tr><td class="nowrap">毎日・毎週・毎月</td><td class="nowrap">3 日・10 日・35 日</td><td>ログ・画面の帯</td></tr>
 		</tbody>
 	</table>
@@ -1638,7 +1638,8 @@ if (mode.journal_mode !== 'wal') {
 	<ul>
 		<li>PC が止まっていた間に古くなっただけのことが多いので、起きて 90 分 (24 時間を超えていれば 30 分) たつまでは古いとしない。<strong>そのため、サーバーを再起動した後も、控えが止まったまま、最長 90 分は帯が消える。</strong>消えたことを「直った」と読まない。</li>
 		<li><code>public</code> へは、画面が dialog を出したときと、18:00 以降で 24 時間を超えているときに、1 日 1 回だけ出す。休止から戻った直後は、判定できるまで待つ。</li>
-		<li>控えが 1 本も無い・置き場を読めないときは、それが 90 分続いてから知らせる。</li>
+		<li><strong>毎時の控えだけが止まると、毎日 00:01 の控えで警告がいったん消え、3 時間を過ぎるとまた出る。</strong>翌朝に消えていても「直った」と読まず、<code>_backup/hourly/</code> を見る (86-B)。</li>
+		<li>控えが 1 本も無い・置き場を読めないときは、それが 90 分続いてから知らせる。前に見た控えが見えなくなり、一番新しい控えが前より古いものへ戻ったときも、90 分続くまで待つ。毎時の置き場を読めない間は、一番新しい控えの判定を保留して前の状態を保ち、<code>public</code> へは出さない。</li>
 		<li>見張りが失敗しても、サーバーは落とさない。決めた理由は <a href="i261227-02-控えの警告.html">i261227-02 の計画</a>にある。</li>
 	</ul>
 

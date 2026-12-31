@@ -364,8 +364,70 @@ describe('見張り', () => {
 			assert.deepEqual(w.watch.state().items, []);
 			assert.equal(w.count('WARN'), 0);
 			w.runTo('2026/12/27 19:40');
-			assert.equal(w.watch.state().items.length, 1);
+			const { items, alert } = w.watch.state();
+			assert.deepEqual([items.map((i) => i.kind), alert], hourly === MISSING ? [['latest'], true] : [['hourly'], false]);
 		}
+	});
+
+	// 毎時が止まり、毎日の控えで警告が消えている夜 (86-B)。毎日が見えないと、「最新」が前日の毎時へ戻る
+	test('「最新」が前より古い控えへ戻った回は、90 分続くまで古いとしない', () => {
+		for (const daily of [UNREADABLE, MISSING]) {
+			const w = setup();
+			w.runTo('2026/12/28 00:00');
+			const good = { daily: ok(file(at('2026/12/28 00:01'))) };
+			w.rest = good;
+			w.runTo('2026/12/28 00:30');
+			assert.deepEqual(w.watch.state().items, []);
+			const warns = w.count('WARN');
+			w.rest = { daily };
+			w.runTo('2026/12/28 00:35');
+			w.watch.noteShown();
+			assert.deepEqual(w.watch.state().items, []);
+			w.rest = good;
+			w.runTo('2026/12/28 00:40');
+			assert.equal(w.count('WARN'), warns);
+			assert.equal(w.posted.length, 0);
+			// 1 回戻ると数え直す。続けば知らせる
+			w.rest = { daily };
+			w.runTo('2026/12/28 02:10');
+			assert.equal(w.watch.state().alert, false);
+			w.runTo('2026/12/28 02:20');
+			assert.equal(w.watch.state().alert, true);
+		}
+	});
+
+	test('毎時の置き場が消えても、最後の控えから 3 時間で知らせる。90 分を足さない', () => {
+		const w = setup();
+		w.rest = { daily: ok(file(at('2026/12/27 11:00'))) };
+		w.hourly = MISSING;
+		w.runTo('2026/12/27 13:55');
+		assert.equal(w.watch.state().alert, false);
+		w.runTo('2026/12/27 14:05');
+		assert.equal(w.watch.state().alert, true);
+	});
+
+	test('警告の途中で毎時を読めなくなったら、警告は続き、読めないことも並べる', () => {
+		const w = setup();
+		w.runTo('2026/12/27 17:00');
+		w.hourly = UNREADABLE;
+		w.runTo('2026/12/27 19:00');
+		assert.equal(w.watch.state().alert, true);
+		assert.deepEqual(w.watch.state().items.map((i) => [i.kind, i.reason]), [['latest', 'old'], ['hourly', 'unreadable']]);
+		w.watch.noteShown();
+		assert.equal(w.posted.length, 0, '読めない間は、判定できるまで public へ出さない');
+	});
+
+	// 読めるようになっただけで、控えが増えたとは限らない
+	test('読めなかった置き場が読めたときは、「控えが戻った」と書かない', () => {
+		const w = setup();
+		w.hourly = UNREADABLE;
+		w.rest = { daily: ok(file(at('2026/12/27 12:00'))) };
+		w.runTo('2026/12/27 14:00');
+		assert.deepEqual(w.watch.state().items.map((i) => i.kind), ['hourly']);
+		w.hourly = ok(file(at('2026/12/27 12:00')));
+		w.runTo('2026/12/27 14:05');
+		assert.match(w.logs.at(-1)[1], /置き場を読めるようになりました: 毎時/);
+		assert.ok(!w.logs.some(([, text]) => /控えが戻りました/.test(text)));
 	});
 
 	test('警告の途中で 1 回読めなくても、dialog を閉じず、「戻った」と書かない', () => {

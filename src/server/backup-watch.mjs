@@ -125,8 +125,7 @@ export function readBackups(backupRoot) {
  *
  * @param {{ readings: ReturnType<typeof readBackups>, now: number, awakeMs: number }} input
  * @returns {Record<string, { verdict: 'fresh' | 'stale' | 'pending', reason: '' | 'old' | 'none' | 'unreadable',
- *                            newest: number | null, ignored: string[], unsure?: boolean }>}
- *   unsure は、1 回だけの見え方かもしれず、続くのを待つもの
+ *                            newest: number | null, ignored: string[] }>}
  */
 export function judgeBackup({ readings, now, awakeMs }) {
 	const judged = { [LATEST]: null }; // 画面とログで先に並べる
@@ -162,7 +161,7 @@ function judgeLatest(judged, now, awakeMs) {
 	// 読めない毎時に新しい控えがあるかもしれない。毎時の「読めない」として知らせる
 	if (judged.hourly.reason === 'unreadable') return { ...base, verdict: 'pending' };
 	const needMs = newest !== null && now - newest > LONG_MS ? AWAKE_LONG_MS : AWAKE_MS;
-	return { ...base, verdict: awakeMs >= needMs ? 'stale' : 'pending', unsure: judged.hourly.newest === null };
+	return { ...base, verdict: awakeMs >= needMs ? 'stale' : 'pending' };
 }
 
 /** 見張らない理由。見張るなら空 */
@@ -209,6 +208,7 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 	let lastCheck = null;
 	let stale = {};         // 区分 → { reason, newest }。古いものだけ
 	let latestJudged = false; // 直近の回で、「最新」を「古い」と判定できたか (前の状態を保っただけなら false)
+	let seenLatest = null; // これまでに見た、一番新しい控えの日時
 	const troubleSince = {}; // 区分 → 「読めない・無い」が始まった時刻
 	let state = { date: dateOf(now()), alert: false, items: [] };
 	let postedDate = '';    // public にあると分かっている日付
@@ -236,15 +236,17 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 
 	/**
 	 * 「読めない・無い」は、それが 90 分続くまで判定しない。
-	 * ウイルス対策が掴んだだけの 1 回で、帯や public に出さないため。毎時の控えが見えず、
-	 * ほかの区分の控えを「最新」とした回も同じに扱う。
+	 * ウイルス対策が掴んだだけの 1 回で、帯や public に出さないため。前に見た控えが見えず、
+	 * 「最新」がそれより古い控えへ戻った回も同じに扱う。
 	 */
-	function settle(kind, { verdict, reason, unsure }, at) {
-		if (reason !== 'unreadable' && reason !== 'none' && !unsure) {
+	function settle(kind, { verdict, reason, newest }, at) {
+		const wentBack = kind === LATEST && newest !== null && newest < seenLatest;
+		if (reason !== 'unreadable' && reason !== 'none' && !wentBack) {
 			delete troubleSince[kind];
 			return verdict;
 		}
 		troubleSince[kind] ??= at;
+		if (verdict === 'fresh') return verdict;
 		return at - troubleSince[kind] < AWAKE_MS ? 'pending' : verdict;
 	}
 
@@ -258,6 +260,7 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 
 		const judged = judgeBackup({ readings: read(), now: at, awakeMs: at - awakeSince });
 		const next = {};
+		if (judged[LATEST].newest > seenLatest) seenLatest = judged[LATEST].newest;
 		for (const [kind, one] of Object.entries(judged)) {
 			const verdict = settle(kind, one, at);
 			if (verdict === 'stale') next[kind] = { reason: one.reason, newest: one.newest };
@@ -285,6 +288,9 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 	function report(next, at) {
 		const gone = Object.keys(stale).filter((kind) => !next[kind]);
 		const added = Object.keys(next).filter((kind) => stale[kind]?.reason !== next[kind].reason);
+		// 読めるようになっただけで、控えが増えたとは限らない
+		const readable = gone.filter((kind) => stale[kind].reason === 'unreadable');
+		const back = gone.filter((kind) => stale[kind].reason !== 'unreadable');
 		stale = next;
 
 		const items = Object.entries(stale).map(([kind, one]) => ({ kind, label: labelOf(kind), ...one }));
@@ -292,7 +298,8 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 		const newDay = state.date !== dateOf(at);
 		state = { date: dateOf(at), alert: Boolean(stale[LATEST]), items };
 
-		if (gone.length > 0) log.info(`控えが戻りました: ${gone.map(labelOf).join('・')}`);
+		if (back.length > 0) log.info(`控えが戻りました: ${back.map(labelOf).join('・')}`);
+		if (readable.length > 0) log.info(`控えの置き場を読めるようになりました: ${readable.map(labelOf).join('・')}`);
 		if (added.length > 0 || (newDay && items.length > 0)) {
 			log.warn(`控えが古くなっています。${items.map((i) => describeItem(i, at)).join(' / ')}`);
 		}
