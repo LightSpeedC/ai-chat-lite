@@ -29,7 +29,7 @@ export const NEEDS_ARG = ['restart', 'shutdown', 'admin'];
 const PLACE_OPTIONS = [['port', 'p'], ['url', 'u']];
 
 /** 値を好きに書けるオプション。`--find -p` は、-p という語を探しているだけである */
-const FREE_TEXT = ['--find', '--description'];
+const FREE_TEXT = ['--find'];
 
 /** 接続先かアクセストークンのオプションに見える語 */
 const PLACE_WORD = /^(--(port|url|access-token)|-[pua])(=|$)/;

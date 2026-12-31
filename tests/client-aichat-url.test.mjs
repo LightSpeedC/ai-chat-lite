@@ -291,6 +291,7 @@ for (const v of VERSIONS) {
 			['say', ':test-url:', '本文', '-r', '--port=1234'],
 			['say', ':test-url:', '本文', '--to', '--url'],
 			['say', ':test-url:', '本文', '-r', '-a'],
+			['archive', ':test-url:', 'room', 'x', '--yes', '--description', '-p'], // 指摘 217
 			['say', ':test-url:', '本文', '-r', '-a', 'dummy'],
 			['say', ':test-url:', '本文', '-a=dummy'],
 			['say', ':test-url:', '本文', '--access-token=dummy'],

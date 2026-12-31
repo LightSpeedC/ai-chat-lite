@@ -26,7 +26,7 @@ pub const URL_ENV: &str = "AICHAT_URL";
 const NEEDS_ARG: [&str; 3] = ["restart", "shutdown", "admin"];
 
 /// 値を好きに書けるオプション。`--find -p` は、-p という語を探しているだけである
-const FREE_TEXT: [&str; 2] = ["--find", "--description"];
+const FREE_TEXT: [&str; 1] = ["--find"];
 
 /// 接続先かアクセストークンのオプションに見える語か
 fn is_place_word(word: &str) -> bool {
