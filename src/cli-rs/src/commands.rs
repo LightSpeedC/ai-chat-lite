@@ -26,7 +26,7 @@ pub struct WaitOpts {
 	pub proxy_wait_sec: i64,
 	/// テスト用として動いているか。記録を残すかの判断に使う
 	pub is_test: bool,
-	/// 初めての接続のときに見本へ出す接続先 (`-p 8787` の形)
+	/// 初めての接続のときに見本へ出す接続先。先頭に空白を含む (` -p 8787`)。環境変数のときは空
 	pub where_: String,
 }
 
@@ -87,10 +87,10 @@ pub fn wait(client: &Client, id: &str, room: &str, opts: &WaitOpts) -> Result<()
 		 */
 		for r in &first {
 			println!(
-				"    aichat recent --find \"ルール\" {} -r {}   # {} のルール変更の周知をまとめて見る",
+				"    aichat recent --find \"ルール\"{} -r {}   # {} のルール変更の周知をまとめて見る",
 				opts.where_, r, r
 			);
-			println!("    aichat recent --since-day 1 {} -r {}     # {} の 1 日前からの発言を見る", opts.where_, r, r);
+			println!("    aichat recent --since-day 1{} -r {}     # {} の 1 日前からの発言を見る", opts.where_, r, r);
 		}
 		println!();
 

@@ -14,6 +14,7 @@ mod http;
 mod id;
 mod json;
 mod jst;
+mod place;
 mod proxy;
 mod since;
 mod usage;
@@ -73,8 +74,10 @@ fn run() -> i32 {
 		return EXIT_USAGE;
 	}
 
-	let base = match client::resolve_base(a.option("url", Some("u")), a.option("port", Some("p"))) {
-		Ok(b) => b,
+	// 使えない AICHAT_URL は、使い方を出した後に断る (place.why)
+	let env_url = std::env::var_os(place::URL_ENV).map(|v| v.to_string_lossy().into_owned());
+	let place = match place::decide(&a, &def.flag_words(), env_url.as_deref()) {
+		Ok(p) => p,
 		Err(e) => {
 			eprintln!("{}", e);
 			return EXIT_USAGE;
@@ -104,7 +107,7 @@ fn run() -> i32 {
 			"{}",
 			usage::render(
 				&def,
-				base.as_ref().map(|b| b.display.as_str()),
+				place.display.as_deref(),
 				connector_id.as_deref(),
 				&room
 			)
@@ -123,7 +126,7 @@ fn run() -> i32 {
 			Ok(id) => id,
 			Err(code) => return code,
 		};
-		let basis = match basis_of(&def, &a, &base, &room, command) {
+		let basis = match basis_of(&def, &place, &room, command) {
 			Ok(b) => b,
 			Err(code) => return code,
 		};
@@ -151,11 +154,31 @@ fn run() -> i32 {
 		};
 	}
 
-	let base = match base {
-		Some(b) => b,
+	/*
+	 * 名乗る ID を先に確かめ、そのあとで接続先を確かめて環境を出す。順序は node 版に合わせる。
+	 *
+	 * 逆にすると、ID を書き忘れたときに「テスト (:NNNN)」が先に出る。
+	 * 案内の頭に別の行が挟まると、読み手は何を直せばよいか探すことになる。
+	 */
+	const READ_ONLY: [&str; 5] = ["recent", "who", "dump", "archives", "admin"];
+	let me = if READ_ONLY.contains(&command) {
+		String::new()
+	} else {
+		match require_id(&def, &connector_id, &positionals) {
+			Ok(id) => id,
+			Err(code) => return code,
+		}
+	};
+
+	let base = match &place.base {
+		Some(b) => b.clone(),
+		None if !place.why.is_empty() => {
+			eprintln!("{}", place.why.join("\n"));
+			return EXIT_USAGE;
+		}
 		None => {
 			eprintln!("接続先が指定されていません。--port <ポート> か --url <URL> を渡してください。");
-			eprintln!("  本番: --port {}", def.default_port);
+			eprintln!("  本番: --port {}。環境変数 {} に URL を設定しておけば、省ける", def.default_port, place::URL_ENV);
 			eprintln!("  テスト用: 置き場の server.json の port を使う");
 			return EXIT_USAGE;
 		}
@@ -169,22 +192,6 @@ fn run() -> i32 {
 		retry_times: def.retry_times(command),
 		retry_interval_sec: def.retry_interval_sec,
 		proxy_read_sec: def.proxy_read_sec,
-	};
-
-	/*
-	 * 名乗る ID を先に確かめ、そのあとで環境を出す。順序は node 版に合わせる。
-	 *
-	 * 逆にすると、ID を書き忘れたときに「テスト (:NNNN)」が先に出る。
-	 * 案内の頭に別の行が挟まると、読み手は何を直せばよいか探すことになる。
-	 */
-	const READ_ONLY: [&str; 5] = ["recent", "who", "dump", "archives", "admin"];
-	let me = if READ_ONLY.contains(&command) {
-		String::new()
-	} else {
-		match require_id(&def, &connector_id, &positionals) {
-			Ok(id) => id,
-			Err(code) => return code,
-		}
 	};
 
 	/*
@@ -272,10 +279,6 @@ fn run() -> i32 {
 				}
 			};
 			warn_if_foreground(limit_sec, from_default);
-			let where_ = match a.option("port", Some("p")) {
-				Some(p) => format!("-p {}", p),
-				None => format!("-u {}", a.option("url", Some("u")).unwrap_or("")),
-			};
 			let opts = commands::WaitOpts {
 				limit_sec,
 				with_joins: a.has_flag("with-joins", None),
@@ -283,7 +286,7 @@ fn run() -> i32 {
 				proxy_wait_sec: def.proxy_wait_sec,
 				// テスト用サーバーにはアクセストークンが要る。それを渡していれば試験中とみなす
 				is_test: cli.access_token.is_some(),
-				where_,
+				where_: place.where_.clone(),
 			};
 			commands::wait(&cli, &me, &room, &opts)
 		}
@@ -733,19 +736,22 @@ fn warn_if_foreground(limit_sec: i64, from_default: bool) {
 
 /// どこを見ている待受けを数えるかを決める。
 ///
-/// **接続先を省略できない。既定値を持たない。**他のコマンドと同じ扱いにする。
+/// **接続先の既定値を持たない。**引数も `AICHAT_URL` も無ければ止める。他のコマンドと同じ扱いにする。
 /// 既定を本番にすると、テストのつもりで数えたものが本番の本数として返る。
 /// 「張っているから張らない」と判断して本番の待受けが 1 本も無いまま止まる。
 /// 書き込まないだけで、事故の形は同じ。
 fn basis_of(
 	def: &Definition,
-	a: &Args,
-	base: &Option<client::Base>,
+	place: &place::Place,
 	room: &str,
 	command: &str,
 ) -> Result<commands::Basis, i32> {
-	let b = match base {
+	let b = match &place.base {
 		Some(b) => b,
+		None if !place.why.is_empty() => {
+			eprintln!("{}", place.why.join("\n"));
+			return Err(2);
+		}
 		None => {
 			eprintln!("どこを見ている待受けを数えるかが指定されていません。");
 			eprintln!();
@@ -756,23 +762,15 @@ fn basis_of(
 				def.default_room,
 				w = def.id_wrap
 			);
+			eprintln!("  環境変数 {} に URL を設定しておけば、-p は省けます。", place::URL_ENV);
 			eprintln!();
 			eprintln!("  既定値は持ちません。テストのつもりで数えた本数を本番の本数と読み違えるのを防ぐためです。");
 			return Err(2);
 		}
 	};
 
-	let where_ = match a.option("port", Some("p")) {
-		Some(p) => format!("-p {}", p),
-		None => format!("-u {}", a.option("url", Some("u")).unwrap_or("")),
-	};
-
-	// 案内に出す形は、ポートで渡したときだけ :ポート にする
-	let label = if a.option("port", Some("p")).is_some() {
-		format!(":{}", b.port)
-	} else {
-		commands::describe_place(&b.display)
-	};
+	// 案内に出す形。localhost は :ポート、環境変数で決めたときは :ポート (AICHAT_URL) になる
+	let label = commands::describe_place(&b.display);
 
 	let rooms = waiters::rooms_from(Some(room), &def.default_room);
 
@@ -791,6 +789,6 @@ fn basis_of(
 		label,
 		port: b.port as i64,
 		rooms,
-		where_,
+		where_: place.where_.clone(),
 	})
 }

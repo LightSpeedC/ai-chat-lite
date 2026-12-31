@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::http::{self, Request};
 use crate::json::{self, Json};
+use crate::place;
 use crate::proxy::Route;
 
 /// 接続先。`--url` はホストごと、`--port` は localhost のポートだけを変える
@@ -177,6 +178,14 @@ impl Client {
 		format!("{} 秒おきに {} 回 (最大 {} 秒)", self.retry_interval_sec, self.retry_times, total)
 	}
 
+	/// サーバーが返した文を画面に出す前に通す。環境変数から取ったホスト名を伏せる
+	fn shown(&self, text: &str) -> String {
+		if self.base.display == place::env_label(self.base.port) {
+			return place::hide_host(text, &self.base.host);
+		}
+		text.to_string()
+	}
+
 	/// API を 1 回叩く。繋ぎ直しはしない
 	fn call_once(&self, method: &str, path: &str, body: Option<&str>, timeout: Option<Duration>) -> Result<Reply, http::SendError> {
 		let mut headers = Vec::new();
@@ -267,8 +276,8 @@ impl Client {
 					let detail = parsed
 						.get("detail")
 						.and_then(|v| v.as_str())
-						.unwrap_or("理由の記載なし")
-						.to_string();
+						.unwrap_or("理由の記載なし");
+					let detail = self.shown(detail);
 					last_reason = format!("メンテナンス中です ({})", detail);
 					if !announced && self.retry_times > 0 {
 						eprintln!("メンテナンス中です: {}", detail);
@@ -280,12 +289,8 @@ impl Client {
 				Verdict::Rejected => {
 					return Err(CallError::Rejected {
 						status,
-						error: parsed
-							.get("error")
-							.and_then(|v| v.as_str())
-							.unwrap_or("不明")
-							.to_string(),
-						detail: parsed.get("detail").and_then(|v| v.as_str()).map(|s| s.to_string()),
+						error: self.shown(parsed.get("error").and_then(|v| v.as_str()).unwrap_or("不明")),
+						detail: parsed.get("detail").and_then(|v| v.as_str()).map(|s| self.shown(s)),
 					})
 				}
 			}

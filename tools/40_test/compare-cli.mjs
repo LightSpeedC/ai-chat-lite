@@ -18,6 +18,9 @@
  *
  * 接続先とアクセストークンは、立っているテスト用サーバーの server.json から読む。
  * 値は画面に出さない。
+ *
+ * サーバーが立っていなければ、何も流さずに止まる。環境変数 AICHAT_URL も外す
+ * (i261230-02)。残すと、一覧の say や archive が本番へ届く。
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -27,6 +30,9 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const exe = join(root, 'target', process.platform === 'win32' ? 'aichat-rs.exe' : 'aichat-rs');
 const nodeCli = join(root, 'src', 'client', 'chat.mjs');
+
+// 流す CLI は、この後の環境変数を受け継ぐ
+delete process.env.AICHAT_URL;
 
 /** 立っているテスト用サーバーの接続先を読む */
 function testServer() {
@@ -63,7 +69,8 @@ function idPair() {
 /** 1 通りを走らせて結果を返す */
 export function compare(args, { mask = false, stdin = null } = {}) {
 	const server = testServer();
-	const conn = server ? ['-p', server.port, '-a', server.token] : [];
+	if (!server) throw new Error('試験用のサーバーが立っていません');
+	const conn = ['-p', server.port, '-a', server.token];
 	// stdin が null なら何も渡さず、標準入力は閉じた状態で始まる (確認入力が EOF を見る経路)。
 	// 文字列なら、その中身を両者へ同じように渡す (i260913-02)
 	const opts = { cwd: root, encoding: 'utf8', ...(stdin === null ? {} : { input: stdin }) };
@@ -113,6 +120,11 @@ function showDiff(result) {
 
 if (!existsSync(exe)) {
 	console.error('aichat-rs がありません。先に node tools/20_build/build-aichat-rs.mjs を走らせてください。');
+	process.exit(1);
+}
+
+if (!testServer()) {
+	console.error('試験用のサーバーが立っていません。先に tools/40_test/start-test-server.cmd を走らせてください。');
 	process.exit(1);
 }
 

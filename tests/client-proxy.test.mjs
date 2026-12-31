@@ -23,6 +23,7 @@
  * 1 本だと、PC が遅いときに一括実行の上限 (1 本 300 秒)に近づくため。
  * 中継と CLI の起こし方は helpers/proxy-relay.mjs に置く。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

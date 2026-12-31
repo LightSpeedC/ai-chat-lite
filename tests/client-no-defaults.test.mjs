@@ -1,8 +1,8 @@
 /*
  * 既定値を持たないことを確かめる。
  *
- * 【決めごと】接続先 (--url / --port)はどのコマンドでも省略できない。
- * 環境変数も見ない。指定が無ければエラーで止める。
+ * 【決めごと】接続先 (--url / --port)が無く、環境変数 AICHAT_URL も無ければ、
+ * どのコマンドもエラーで止まる。AICHAT_URL の使い方は client-aichat-url.test.mjs が見る。
  *
  * 既定を本番のポートにすると、テストのつもりで叩いたものが本番に入る。
  * 実際にそれが起きた。書き込まないコマンド (waiters)でも同じで、既定を本番に
@@ -110,11 +110,11 @@ describe('接続先に既定値が無い', () => {
 	}
 });
 
-describe('環境変数では渡せない', () => {
+describe('環境変数で渡せるのは、接続先の AICHAT_URL と管理者トークンだけ', () => {
 	/*
-	 * 環境変数を口にすると、プロセス一覧に出ないため
-	 * 「動いている待受けがどのプロジェクトのものか」が分からなくなる。
-	 * 引数だけを受けると決めてある。
+	 * 名乗る ID とルームは、プロセス一覧に出ないと「動いている待受けがどの
+	 * プロジェクトのものか」が分からなくなる。引数だけを受けると決めてある。
+	 * 接続先は AICHAT_URL の 1 つだけを受ける (i261230-02、決定 100-A)。
 	 */
 	test('AICHAT_PORT を置いても接続先にはならない', async () => {
 		const { code, stderr } = await failing(['who'], { ...ENV, AICHAT_PORT: '8787' });
@@ -130,19 +130,19 @@ describe('環境変数では渡せない', () => {
 	 * i260908-05)。読む口が無いことは、ソース自体に process.env.AICHAT_*
 	 * が現れないことでしか確かめられない
 	 */
-	test('AICHAT_ で始まる環境変数を読む口が無い (管理者トークンだけは例外)', () => {
+	test('AICHAT_ で始まる環境変数を読む口が、AICHAT_URL と AICHAT_ADMIN_TOKEN のほかに無い', () => {
 		/*
-		 * 例外は AICHAT_ADMIN_TOKEN の 1 つだけ (i261124-02)。秘密の値を引数に書くと
-		 * プロセス一覧に出てしまうため、環境変数でも渡せるようにした。接続先・名乗る ID・
-		 * ルームには広げない。
+		 * 例外は 2 つだけ。AICHAT_ADMIN_TOKEN (i261124-02) は、秘密の値を引数に書くと
+		 * プロセス一覧に出てしまうため。AICHAT_URL (i261230-02) は、接続先を各プロジェクトの
+		 * ファイルに書かずに済ませるため。名乗る ID・ルームには広げない。
 		 */
 		// i261216-01: chat.mjs は役目ごとに分けた。chat- で始まる 5 本を全部読む
 		const clientDir = dirname(CLIENT);
-		const clientFiles = readdirSync(clientDir).filter((f) => /^chat(-[a-z]+)?\.mjs$/.test(f));
+		const clientFiles = readdirSync(clientDir).filter((f) => /^chat(-[a-z]+)?\.mjs$/.test(f) || ['waiters-pick.mjs', 'proc-list.mjs'].includes(f));
 		assert.ok(clientFiles.length >= 5, `chat 系のファイルが足りない: ${clientFiles.join(' ')}`);
 		const clientSrc = clientFiles.map((f) => readFileSync(join(clientDir, f), 'utf8')).join('\n');
 		const optionsSrc = readFileSync(OPTIONS_SRC, 'utf8');
-		const others = /process\.env\.AICHAT_(?!ADMIN_TOKEN\b)/;
+		const others = /process\.env\.AICHAT_(?!(ADMIN_TOKEN|URL)\b)/;
 		assert.doesNotMatch(clientSrc, others, 'chat.mjs が AICHAT_ 系の環境変数を読んでいる');
 		assert.doesNotMatch(optionsSrc, others, 'options.mjs が AICHAT_ 系の環境変数を読んでいる');
 		assert.doesNotMatch(optionsSrc, /process\.env\.AICHAT_ADMIN_TOKEN/, '管理者トークンを読むのは chat.mjs だけ');

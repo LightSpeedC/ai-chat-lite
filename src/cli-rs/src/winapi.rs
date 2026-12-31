@@ -19,7 +19,7 @@
 #![cfg(windows)]
 
 use crate::jst;
-use crate::waiters::Process;
+use crate::waiters::{find_env_url, Process, ProcessEnv};
 
 const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
 const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
@@ -178,7 +178,36 @@ fn command_line_of(pid: u32) -> Option<String> {
 	result
 }
 
-fn read_command_line(handle: isize) -> Option<String> {
+/// 環境の並びの上限 (1 MB)。超えたら、位置がずれて別の値を読んだとみなす
+const ENVIRONMENT_MAX: usize = 1024 * 1024;
+
+/// そのプロセスの環境変数 `AICHAT_URL` を読む (i261230-02)。
+///
+/// 接続先を引数で渡さない待受けは、これを読まないと、どこを見ているか分からない。
+pub fn env_url_of(pid: u32) -> ProcessEnv {
+	let handle = match open_for_read(pid) {
+		Some(h) => h,
+		None => return ProcessEnv::Unknown,
+	};
+	let block = read_environment(handle);
+	unsafe { CloseHandle(handle) };
+	block.map(|b| find_env_url(&b)).unwrap_or(ProcessEnv::Unknown)
+}
+
+/// 環境の並びを丸ごと読む。`Environment` は 0x80、`EnvironmentSize` は 0x3F0
+fn read_environment(handle: isize) -> Option<Vec<u16>> {
+	let params = params_of(handle)?;
+	let address = read_usize(&read_memory(handle, params + 0x80, 8)?, 0);
+	let size = read_usize(&read_memory(handle, params + 0x3F0, 8)?, 0);
+	if address == 0 || size == 0 || size > ENVIRONMENT_MAX || size % 2 != 0 {
+		return None;
+	}
+	let raw = read_memory(handle, address, size)?;
+	Some(raw.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect())
+}
+
+/// `RTL_USER_PROCESS_PARAMETERS` の番地を返す
+fn params_of(handle: isize) -> Option<usize> {
 	// PROCESS_BASIC_INFORMATION は 48 バイト。PebBaseAddress は 8 番地
 	let mut info = [0u8; 48];
 	let mut written = 0u32;
@@ -191,7 +220,11 @@ fn read_command_line(handle: isize) -> Option<String> {
 
 	// PEB の 0x20 に ProcessParameters
 	let peb_bytes = read_memory(handle, peb, 0x30)?;
-	let params = read_usize(&peb_bytes, 0x20);
+	Some(read_usize(&peb_bytes, 0x20)).filter(|p| *p != 0)
+}
+
+fn read_command_line(handle: isize) -> Option<String> {
+	let params = params_of(handle)?;
 
 	// RTL_USER_PROCESS_PARAMETERS の 0x70 に CommandLine (長さ 2 バイト ＋ 番地 8 バイト)
 	let param_bytes = read_memory(handle, params, 0x80)?;
@@ -277,6 +310,23 @@ mod tests {
 		let pid = std::process::id();
 		let cmd = command_line_of(pid).expect("自分のコマンドラインが読めない");
 		assert!(!cmd.is_empty());
+	}
+
+	#[test]
+	fn ほかのプロセスのAICHAT_URLを読める() {
+		// 位置 (0x80 と 0x3F0) は非公開。ずれたら、ここで落ちる
+		let start = |url: Option<&str>| {
+			let mut c = std::process::Command::new("cmd");
+			c.args(["/c", "pause"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).env_remove("AICHAT_URL");
+			if let Some(u) = url {
+				c.env("AICHAT_URL", u);
+			}
+			c.spawn().expect("cmd が動かない")
+		};
+		let (mut with, mut without) = (start(Some("http://server.example:1")), start(None));
+		let got = (env_url_of(with.id()), env_url_of(without.id()));
+		let _ = (with.kill(), without.kill(), with.wait(), without.wait());
+		assert_eq!(got, (ProcessEnv::Value("http://server.example:1".to_string()), ProcessEnv::Unset));
 	}
 
 	#[test]

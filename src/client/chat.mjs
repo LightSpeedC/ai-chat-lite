@@ -8,7 +8,7 @@ import { describePositions, describeRooms } from './positions.mjs';
 import {
 	command, option, hasFlag, requireConnectorId, requireBase, resolveWaitSec, describeWait,
 	positional, optionalWrappedId, optionalFlexibleId, replyToFields, exchange, requireRoute, isProxied, call, adminHeaders,
-	BASE, READ_ONLY_COMMAND, TAIL, CONNECTOR_ID, ROOM, postJson,
+	PLACE, READ_ONLY_COMMAND, TAIL, CONNECTOR_ID, ROOM, postJson,
 } from './chat-ctx.mjs';
 import { cmdWaiters, cmdUnwait } from './chat-waiters.mjs';
 import { usage } from './chat-usage.mjs';
@@ -217,8 +217,6 @@ async function cmdWait() {
 		`/api/cursor-status?connector_id=${encodeURIComponent(CONNECTOR_ID)}&room_id=${encodeURIComponent(ROOM)}`
 	);
 	if (cursorStatus.first_time) {
-		const port = option('port');
-		const where = port !== null ? `-p ${port}` : `-u ${option('url')}`;
 		/*
 		 * 初めてなのは、指定したルームのうち一部だけのことがある
 		 * (first_time はいずれか 1 つでも初めてなら true)。
@@ -233,8 +231,8 @@ async function cmdWait() {
 		 * 出てこない。recent は 1 ルームずつなので、ルームごとに見本を出す。
 		 */
 		for (const room of firstRooms) {
-			console.log(`    aichat recent --find "ルール" ${where} -r ${room}   # ${room} のルール変更の周知をまとめて見る`);
-			console.log(`    aichat recent --since-day 1 ${where} -r ${room}     # ${room} の 1 日前からの発言を見る`);
+			console.log(`    aichat recent --find "ルール"${PLACE.where} -r ${room}   # ${room} のルール変更の周知をまとめて見る`);
+			console.log(`    aichat recent --since-day 1${PLACE.where} -r ${room}     # ${room} の 1 日前からの発言を見る`);
 		}
 		console.log('');
 
@@ -629,8 +627,8 @@ function isOfflineCommand(name) {
 }
 
 function describePlace() {
-	const found = /^http:\/\/localhost:(\d+)$/.exec(BASE ?? '');
-	return found ? `:${found[1]}` : BASE;
+	const found = /^http:\/\/localhost:(\d+)$/.exec(PLACE.display ?? '');
+	return found ? `:${found[1]}` : PLACE.display;
 }
 
 async function announceEnv() {

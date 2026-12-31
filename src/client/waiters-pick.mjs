@@ -8,6 +8,7 @@
  */
 
 import { WAITER_PATTERN } from './options.mjs';
+import { URL_ENV, envLabel, portOfUrl, readEnvUrl } from './chat-place.mjs';
 
 /**
  * コマンドラインから「--name 値」を読む。短い形も同じ値として受ける。
@@ -85,33 +86,42 @@ export function roomsArg(rooms) {
  * ポートは間違えれば繋がらないか別のサーバーに繋がるので、まだ気づける。
  * ルームはそれが無い。だから両方を出す。
  *
- * 値はすべて引数で渡す決まりなので、コマンドラインを読めば分かる。
- * 環境変数で渡せるようにしていないのは、まさにこのためである。
+ * 接続先を引数で渡さない待受けは、環境変数 AICHAT_URL で繋いでいる (i261230-02)。
+ * コマンドラインには出ないので、そのプロセスの環境変数から読んだ値を envUrl で受ける。
+ * 読めなかったときは「不明」とし、同じ場所とも別の場所とも決めつけない。別の場所と
+ * すると、もう 1 本張れと案内して二重になる。同じ場所とすると、よその待受けを止める。
+ *
+ * port が null のものは、何とも一致しない。
  *
  * @param {string} cmd
  * @param {string} defaultRoom -r が無いときの行き先
+ * @param {string | null} [envUrl] AICHAT_URL の値。null は変数が無い、undefined は読めなかった
+ * @returns {{target: string, rooms: string[], port: number | null, unknown: boolean}}
  */
-export function targetOf(cmd, defaultRoom) {
+export function targetOf(cmd, defaultRoom, envUrl) {
 	const port = readArg(cmd, 'port', 'p');
 	const url = readArg(cmd, 'url', 'u');
 
 	// 1 本が複数のルームを見られる。カンマで割って集合として持つ
 	const rooms = roomsFrom(readArg(cmd, 'room', 'r'), defaultRoom);
 
-	let target = '(未指定)';
-	let portNum = 0;
-
-	if (port !== null) {
-		target = `:${port}`;
-		portNum = Number(port);
-	} else if (url !== null) {
+	if (port !== null) return { target: `:${port}`, rooms, port: Number(port), unknown: false };
+	if (url !== null) {
 		// スキームは落として host:port だけ出す
-		target = url.replace(/^[a-z]+:\/\//i, '').replace(/\/+$/, '');
-		const m = /:(\d+)/.exec(target);
-		portNum = m ? Number(m[1]) : 0;
+		const target = url.replace(/^[a-z]+:\/\//i, '').replace(/\/+$/, '');
+		return { target, rooms, port: portOfUrl(url), unknown: false };
 	}
 
-	return { target, rooms, port: portNum };
+	// どちらも無い待受けは、すぐ終了コード 2 で止まる。走っているなら、読んだ値のほうが実際とずれている
+	if (envUrl === null) return { target: '(未指定)', rooms, port: null, unknown: true };
+	const found = readEnvUrl(envUrl);
+	if (found.kind === 'ok') return { target: envLabel(found.port), rooms, port: found.port, unknown: false };
+	return { target: `(${URL_ENV}、読めない)`, rooms, port: null, unknown: true };
+}
+
+/** 接続先を引数で渡しているか。渡していなければ、環境変数を読む */
+export function hasPlaceArg(cmd) {
+	return readArg(cmd, 'port', 'p') !== null || readArg(cmd, 'url', 'u') !== null;
 }
 
 /**
@@ -161,6 +171,7 @@ export function pickWaiters(rows, excludePids, defaultRoom) {
 			name: r.name,
 			at: r.at,
 			id: m[1] ?? m[2],
+			cmd: r.cmd ?? '',
 			...targetOf(r.cmd ?? '', defaultRoom),
 		});
 	}
@@ -233,6 +244,25 @@ export function splitRedundant(mine, basis) {
 }
 
 /**
+ * 覆えていないルームを、「張ってよい」と「判断できない」に分ける。
+ *
+ * 接続先が読めない自分の待受けが見ているルームは、覆えているのかもしれない。
+ * 張れと案内すると、同じルームを 2 本で見ることになる。
+ *
+ * @param {{rooms: string[]}[]} mine この場所を見ている自分の待受け
+ * @param {{rooms: string[]}[]} unknown 接続先が読めない自分の待受け
+ * @param {string[]} rooms -r で渡したルーム
+ */
+export function splitMissing(mine, unknown, rooms) {
+	const sees = (list, room) => list.some((h) => h.rooms.includes(room));
+	const lacking = rooms.filter((room) => !sees(mine, room));
+	return {
+		missing: lacking.filter((room) => !sees(unknown, room)),
+		unsure: lacking.filter((room) => sees(unknown, room)),
+	};
+}
+
+/**
  * unwait で止める相手を選ぶ。
  *
  * 止めるのは、自分の ID で、接続先とルームが基準 (-p ・ -r)と完全に一致した待受けだけ。
@@ -243,7 +273,7 @@ export function splitRedundant(mine, basis) {
  * 「止めたつもりが残っている」ことに気づけない。他の ID の分は件数だけを数える
  * (止めると、相手は原因不明の exit 255 で落ちる。i260901-07)。
  *
- * @typedef {{pid: number, id: string, port: number, target: string, rooms: string[]}} Found
+ * @typedef {{pid: number, id: string, port: number | null, target: string, rooms: string[], unknown?: boolean}} Found
  * @param {Found[]} found pickWaiters の結果
  * @param {string} me 自分の ID
  * @param {{port: number, rooms: string[]}} basis
@@ -257,7 +287,9 @@ export function planUnwait(found, me, basis) {
 	const strays = [];
 	for (const h of found) {
 		if (h.id !== me) continue;
-		if (h.port !== basis.port) {
+		if (h.unknown) {
+			strays.push({ ...h, reason: `接続先が読めない (${URL_ENV})` });
+		} else if (h.port !== basis.port) {
 			strays.push({ ...h, reason: `別の場所 (${h.target})` });
 		} else if (!sameRooms(h.rooms)) {
 			strays.push({ ...h, reason: `ルームが違う (${h.rooms.join(', ')})` });

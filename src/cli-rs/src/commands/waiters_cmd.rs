@@ -9,47 +9,19 @@ pub struct Basis {
 	pub label: String,
 	pub port: i64,
 	pub rooms: Vec<String>,
-	/// 見本に出す接続先 (`-p 8787` の形)
+	/// 見本に出す接続先。先頭に空白を含む (` -p 8787`)。環境変数で決めたときは空
 	pub where_: String,
-}
-
-/// 1 本の待受けを、表に出せる形にまとめたもの
-struct Row {
-	pid: i64,
-	id: String,
-	via: String,
-	at: String,
-	target: waiters::Target,
 }
 
 /// 走っている待受けを数えて出す。**サーバーには繋がない**
 pub fn waiters_cmd(me: &str, basis: &Basis, default_room: &str) -> Result<(), String> {
-	let rows = waiters::list_processes()?;
-	let self_pid = std::process::id() as i64;
-	let picked = waiters::pick_waiters(&rows, &[self_pid]);
-
-	// 親の名前を引けるようにしておく。cmd 越しの node は aichat-node になる
-	let name_of: Vec<(i64, String)> = rows.iter().map(|p| (p.pid, p.name.clone())).collect();
-
-	let all: Vec<Row> = picked
-		.iter()
-		.map(|(p, id)| Row {
-			pid: p.pid,
-			id: id.clone(),
-			via: waiters::via_of(
-				&p.name,
-				name_of.iter().find(|(pid, _)| *pid == p.ppid).map(|(_, n)| n.as_str()),
-			),
-			at: p.at.clone(),
-			target: waiters::target_of(&p.cmd, default_room),
-		})
-		.collect();
+	let all = collect_found(default_room)?;
 
 	if all.is_empty() {
 		println!("待受けは走っていません。");
 		println!("  {} の待受けがありません。次を張ってください:", basis.rooms.join(", "));
 		println!(
-			"    aichat wait :{}: {} -r {}",
+			"    aichat wait :{}:{} -r {}",
 			me,
 			basis.where_,
 			waiters::rooms_arg(&basis.rooms)
@@ -80,7 +52,11 @@ fn collect_found(default_room: &str) -> Result<Vec<waiters::Found>, String> {
 				name_of.iter().find(|(pid, _)| *pid == p.ppid).map(|(_, n)| n.as_str()),
 			),
 			at: p.at.clone(),
-			target: waiters::target_of(&p.cmd, default_room),
+			target: {
+				// 接続先を引数で渡していない待受けだけ、そのプロセスの環境変数を読む (i261230-02)
+				let env = if waiters::has_place_arg(&p.cmd) { waiters::ProcessEnv::Unset } else { waiters::process_env(p.pid) };
+				waiters::target_of(&p.cmd, default_room, &env)
+			},
 		})
 		.collect())
 }
@@ -204,10 +180,13 @@ pub fn unwait_cmd(me: &str, basis: &Basis, default_room: &str) -> Result<i32, St
 }
 
 /// 一覧を出す
-fn print_waiters(all: &[Row], basis: &Basis, me: &str) {
+fn print_waiters(all: &[waiters::Found], basis: &Basis, me: &str) {
 	// 同じ接続先の分を並べる。ルームは列に出す。1 本が複数を見ていることがある
-	let here: Vec<&Row> = all.iter().filter(|h| h.target.port == basis.port).collect();
-	let elsewhere: Vec<&Row> = all.iter().filter(|h| h.target.port != basis.port).collect();
+	let here: Vec<&waiters::Found> = all.iter().filter(|h| h.target.port == Some(basis.port)).collect();
+	let elsewhere: Vec<&waiters::Found> = all.iter().filter(|h| h.target.port != Some(basis.port) && !h.target.unknown).collect();
+	// 接続先が読めない分。同じ場所とも別の場所とも言えない (i261230-02)
+	let (unknown_mine, unknown_others): (Vec<&waiters::Found>, Vec<&waiters::Found>) =
+		all.iter().filter(|h| h.target.unknown).partition(|h| h.id == me);
 
 	println!("  {} を見ている待受け", basis.label);
 	println!();
@@ -215,7 +194,7 @@ fn print_waiters(all: &[Row], basis: &Basis, me: &str) {
 	if here.is_empty() {
 		println!("  ありません。");
 	} else {
-		let rooms_of = |h: &Row| h.target.rooms.join(", ");
+		let rooms_of = |h: &waiters::Found| h.target.rooms.join(", ");
 		let id_w = here.iter().map(|h| width(&h.id)).chain(std::iter::once(width("ID"))).max().unwrap_or(2);
 		let via_w = here.iter().map(|h| width(&h.via)).chain(std::iter::once(width("張り方"))).max().unwrap_or(6);
 		let room_w = here
@@ -254,7 +233,7 @@ fn print_waiters(all: &[Row], basis: &Basis, me: &str) {
 		}
 	}
 
-	let mine: Vec<&&Row> = here.iter().filter(|h| h.id == me).collect();
+	let mine: Vec<&waiters::Found> = here.iter().copied().filter(|h| h.id == me).collect();
 
 	println!();
 	println!("  自分 ({}): {} 本 / この場所に {} 本", me, mine.len(), here.len());
@@ -266,7 +245,7 @@ fn print_waiters(all: &[Row], basis: &Basis, me: &str) {
 	 * 出すが、この場所の発言は 1 つも届かない。件数だけでは止めようがない。
 	 * 他プロジェクトの分は件数だけにする (止めてはいけないため)。
 	 */
-	let stray: Vec<&&Row> = elsewhere.iter().filter(|h| h.id == me).collect();
+	let stray: Vec<&&waiters::Found> = elsewhere.iter().filter(|h| h.id == me).collect();
 	if !stray.is_empty() {
 		let shown: Vec<String> = stray
 			.iter()
@@ -281,21 +260,21 @@ fn print_waiters(all: &[Row], basis: &Basis, me: &str) {
 		println!("  他に {} 本 (別の接続先)", others);
 	}
 
+	if !unknown_mine.is_empty() {
+		let shown: Vec<String> = unknown_mine.iter().map(|h| format!("pid {} ({})", h.pid, h.target.rooms.join(", "))).collect();
+		println!("  自分の分で、接続先が読めないものが {} 本: {}", unknown_mine.len(), shown.join("、"));
+	}
+	if !unknown_others.is_empty() {
+		println!("  他に {} 本 (接続先が読めない)", unknown_others.len());
+	}
+
 	/*
 	 * 覆えているかで見る。本数では見ない。
 	 *
 	 * 1 本が複数のルームを見られるので、「2 ルームなら 2 本」は成り立たない。
 	 * 渡したルームが 1 つでも欠けていれば、そこを名指しして張り方を出す。
 	 */
-	let mut covered: Vec<String> = Vec::new();
-	for h in &mine {
-		for r in &h.target.rooms {
-			if !covered.contains(r) {
-				covered.push(r.clone());
-			}
-		}
-	}
-	let missing: Vec<String> = basis.rooms.iter().filter(|r| !covered.contains(r)).cloned().collect();
+	let (missing, unsure) = waiters::split_missing(&mine, &unknown_mine, &basis.rooms);
 
 	// 残すものと止めてよいものに分ける。選び方は waiters.rs に置いた
 	let mine_waiters: Vec<waiters::Waiter> = mine
@@ -315,10 +294,24 @@ fn print_waiters(all: &[Row], basis: &Basis, me: &str) {
 	if !missing.is_empty() {
 		println!("  {} の待受けがありません。次を張ってください:", missing.join(", "));
 		println!(
-			"    aichat wait :{}: {} -r {}",
+			"    aichat wait :{}:{} -r {}",
 			me,
 			basis.where_,
 			waiters::rooms_arg(&missing)
+		);
+	}
+
+	if !unsure.is_empty() {
+		// 張れとは言わない。覆えているのかもしれず、言えば二重になる
+		let pids: Vec<String> = unknown_mine
+			.iter()
+			.filter(|h| h.target.rooms.iter().any(|r| unsure.contains(r)))
+			.map(|h| h.pid.to_string())
+			.collect();
+		println!(
+			"  {} の待受けがあるかは、pid {} の接続先が読めないので、判断できません。",
+			unsure.join(", "),
+			pids.join(", ")
 		);
 	}
 
@@ -342,7 +335,7 @@ fn print_waiters(all: &[Row], basis: &Basis, me: &str) {
 		);
 	}
 
-	if missing.is_empty() && stop.is_empty() {
+	if missing.is_empty() && unsure.is_empty() && stop.is_empty() {
 		println!("  すべて覆えています。張る必要はありません。");
 	}
 }

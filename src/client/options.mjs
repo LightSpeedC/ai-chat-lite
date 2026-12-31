@@ -92,8 +92,9 @@ export const WAITER_PATTERN = '(?:^|\\s)wait\\s+(?::([A-Za-z0-9_.-]+):|(?:-c|--c
 /**
  * 【決めごと】接続先 (--url / --port)は既定値を持たない。
  *
- * どのコマンドでも省略できない。環境変数も見ない。指定が無ければエラーで止める。
- * これから足すコマンドでも守る。
+ * 引数が無ければ環境変数 AICHAT_URL を使い、それも無ければエラーで止める (100-A)。
+ * --access-token があるとき (101-A) と、restart・shutdown・admin (102-A) では、
+ * AICHAT_URL を使わない。これから足すコマンドでも守る。
  *
  * 既定を本番のポートにすると、テストのつもりで叩いたものが本番に入る。
  * 実際にそれが起きた。書き込まないコマンド (waiters)でも同じで、既定を本番に
@@ -128,7 +129,7 @@ export const OPTIONS = [
 	{ long: 'yes', short: null, arg: '', cmd: 'restart', desc: 'サーバーを再起動することを承知した印。付けなければ再起動しない' },
 	{ long: 'yes', short: null, arg: '', cmd: 'shutdown', desc: 'サーバーを落とすことを承知した印。付けなければ落とさない' },
 	{ long: 'port', short: 'p', arg: '<ポート>', cmd: null, desc: 'localhost のポートだけを変える' },
-	{ long: 'url', short: 'u', arg: '<URL>', cmd: null, desc: '接続先。ホストごと変える (--port とは併用できない)' },
+	{ long: 'url', short: 'u', arg: '<URL>', cmd: null, desc: '接続先。ホストごと変える (--port とは併用できない)。どちらも無ければ環境変数 AICHAT_URL を使う' },
 	{ long: 'room', short: 'r', arg: '<id[,id]>', cmd: null, desc: 'ルームを変える。カンマ区切りは wait・waiters・unwait だけ' },
 	{ long: 'access-token', short: 'a', arg: '<値>', cmd: null, desc: 'サーバーから求められたときに渡す。ふだんは要らない' },
 	{ long: 'admin-token', short: null, arg: '<値>', cmd: null, desc: '管理者トークン (restart・shutdown・admin)。無ければ環境変数 AICHAT_ADMIN_TOKEN、接続先が同じ PC ならプロジェクトの _secrets/admin.token' },
@@ -164,7 +165,7 @@ export const COMMANDS = [
 	{ name: 'recent', arg: '', desc: '直近の履歴を出す' },
 	{ name: 'who', arg: '', desc: '参加者と状態を出す' },
 	{ name: 'waiters', arg: ':<id>:', offline: true, desc: '待受けが何本走っているかを数える。サーバーには繋がない' },
-	{ name: 'unwait', arg: ':<id>:', offline: true, desc: '自分の待受けを止める。接続先とルームが -p・-r と完全に一致した分だけ。サーバーには繋がない' },
+	{ name: 'unwait', arg: ':<id>:', offline: true, desc: '自分の待受けを止める。接続先とルームが -p (無ければ AICHAT_URL)・-r と完全に一致した分だけ。サーバーには繋がない' },
 	{ name: 'dump', arg: '', desc: '全ルームの発言を JSONL に書き出す (片付けたものも含む)' },
 	{ name: 'leave', arg: ':<id>:', desc: '離脱を知らせる' },
 	{ name: 'archive', arg: ':<id>: <種別> <対象>', desc: '片付ける。種別は message / connector / room。先に件数を出し、対象名の入力を求める (背面からは --yes)' },

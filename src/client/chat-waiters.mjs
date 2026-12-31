@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { PORT, DEFAULT_ROOM } from '../server/config.mjs';
 import { ID_WRAP, ID_PATTERN } from './options.mjs';
-import { splitRedundant, pickWaiters, planUnwait, unwaitExitCode, roomsFrom as roomsFromShared, roomsArg } from './waiters-pick.mjs';
-import { listProcesses } from './proc-list.mjs';
-import { command, option, width, padEndW, padStartW, CONNECTOR_ID, ROOM } from './chat-ctx.mjs';
+import { splitRedundant, splitMissing, pickWaiters, planUnwait, unwaitExitCode, roomsFrom as roomsFromShared, roomsArg, hasPlaceArg, targetOf } from './waiters-pick.mjs';
+import { listProcesses, envUrlOf } from './proc-list.mjs';
+import { URL_ENV } from './chat-place.mjs';
+import { command, width, padEndW, padStartW, PLACE, stopIfUndecidable, CONNECTOR_ID, ROOM } from './chat-ctx.mjs';
 
 /*
  * 走っている待受けを数える・止める (i261216-01 で chat.mjs から切り出した)。
@@ -40,9 +41,7 @@ export async function cmdWaiters() {
 	if (all.length === 0) {
 		console.log('待受けは走っていません。');
 		console.log(`  ${basis.rooms.join(', ')} の待受けがありません。次を張ってください:`);
-		const port = option('port');
-		const where = port !== null ? `-p ${port}` : `-u ${option('url')}`;
-		console.log(`    aichat wait ${ID_WRAP}${CONNECTOR_ID}${ID_WRAP} ${where} -r ${roomsArg(basis.rooms)}`);
+		console.log(`    aichat wait ${ID_WRAP}${CONNECTOR_ID}${ID_WRAP}${PLACE.where} -r ${roomsArg(basis.rooms)}`);
 		return;
 	}
 
@@ -52,38 +51,29 @@ export async function cmdWaiters() {
 /**
  * どこを見ている待受けを数えるか。
  *
- * --port / --url / --room で変えられる。渡さなければ本番の既定ルームになる。
+ * --port / --url / --room で変えられる。接続先は、引数が無ければ環境変数 AICHAT_URL。
  * テスト用サーバーを相手にしているときも、同じコマンドで数えられるようにする。
  *
  * ここを固定にしてしまうと、テスト環境では「全部が本番以外」に見えて
  * 使えなくなる。基準は呼ぶ側が決める。
  */
 export function basisOf() {
-	const port = option('port');
-	const url = option('url');
-
 	/*
-	 * 接続先を省略できない。既定値を持たない。
+	 * 接続先の既定値を持たない。
 	 *
 	 * 他のコマンドと同じ扱いにする。既定を本番にすると、テストのつもりで
 	 * 数えたものが本番の本数として返る。「張っているから張らない」と判断して
 	 * 本番の待受けが 1 本も無いまま止まる。書き込まないだけで、事故の形は同じ。
 	 */
-	if (port === null && url === null) {
+	if (PLACE.base === null) {
+		stopIfUndecidable();
 		console.error('どこを見ている待受けを数えるかが指定されていません。');
 		console.error('');
 		console.error(`  本番: ${command} ${ID_WRAP}<自分のID>${ID_WRAP} -p ${PORT} -r ${DEFAULT_ROOM}`);
+		console.error(`  環境変数 ${URL_ENV} に URL を設定しておけば、-p は省けます。`);
 		console.error('');
 		console.error('  既定値は持ちません。テストのつもりで数えた本数を本番の本数と読み違えるのを防ぐためです。');
 		process.exit(2);
-	}
-
-	let num = 0;
-	if (port !== null) {
-		num = Number(port);
-	} else {
-		const m = /:(\d+)/.exec(url);
-		num = m ? Number(m[1]) : 0;
 	}
 
 	const rooms = roomsFrom(ROOM);
@@ -103,7 +93,7 @@ export function basisOf() {
 		process.exit(2);
 	}
 
-	return { port: num, rooms, label: `:${num}` };
+	return { port: PLACE.port, rooms, label: PLACE.fromEnv ? PLACE.display : `:${PLACE.port}` };
 }
 
 /**
@@ -131,7 +121,13 @@ export async function listWaiters() {
 	 * API を直に呼ぶ経路では子プロセスを起こさない。PowerShell へ落ちたときも、
 	 * 式の中に wait という並びを置かないので、その子は条件に当たらない。
 	 */
-	return pickWaiters(rows, [process.pid], DEFAULT_ROOM);
+	const found = pickWaiters(rows, [process.pid], DEFAULT_ROOM);
+
+	// 接続先を引数で渡していない待受けだけ、そのプロセスの環境変数を読む (i261230-02)
+	for (const h of found) {
+		if (!hasPlaceArg(h.cmd)) Object.assign(h, targetOf(h.cmd, DEFAULT_ROOM, await envUrlOf(h.pid)));
+	}
+	return found;
 }
 
 /*
@@ -168,7 +164,10 @@ export function elapsedOf(at, now = new Date()) {
 export function printWaiters(all, basis, me) {
 	// 同じ接続先の分を並べる。ルームは列に出す。1 本が複数を見ていることがある
 	const here = all.filter((h) => h.port === basis.port);
-	const elsewhere = all.filter((h) => h.port !== basis.port);
+	const elsewhere = all.filter((h) => h.port !== basis.port && !h.unknown);
+	// 接続先が読めない分。同じ場所とも別の場所とも言えない (i261230-02)
+	const unknown = all.filter((h) => h.unknown);
+	const unknownMine = unknown.filter((h) => h.id === me);
 
 	console.log(`  ${basis.label} を見ている待受け`);
 	console.log('');
@@ -217,6 +216,13 @@ export function printWaiters(all, basis, me) {
 	const others = elsewhere.length - strayMine.length;
 	if (others > 0) console.log(`  他に ${others} 本 (別の接続先)`);
 
+	if (unknownMine.length > 0) {
+		const shown = unknownMine.map((h) => `pid ${h.pid} (${h.rooms.join(', ')})`).join('、');
+		console.log(`  自分の分で、接続先が読めないものが ${unknownMine.length} 本: ${shown}`);
+	}
+	const unknownOthers = unknown.length - unknownMine.length;
+	if (unknownOthers > 0) console.log(`  他に ${unknownOthers} 本 (接続先が読めない)`);
+
 	/*
 	 * 次にやることを書く。事実だけ出すと、読み手が判断のためにルールを
 	 * 思い出すことになる。その場に要る 1 行をここに出す。
@@ -231,9 +237,7 @@ export function printWaiters(all, basis, me) {
 	 * 1 本が複数のルームを見られるようになったので、「2 ルームなら 2 本」は成り立たない。
 	 * 渡したルームが 1 つでも欠けていれば、そこを名指しして張り方を出す。
 	 */
-	const covered = new Set();
-	for (const h of mine) for (const room of h.rooms) covered.add(room);
-	const missing = basis.rooms.filter((room) => !covered.has(room));
+	const { missing, unsure } = splitMissing(mine, unknownMine, basis.rooms);
 
 	/*
 	 * 残すものと止めてよいものに分ける。選び方は waiters-pick.mjs に置いた。
@@ -247,10 +251,14 @@ export function printWaiters(all, basis, me) {
 	 * 「足りない」と「余っている」は同時に起こる。
 	 */
 	if (missing.length > 0) {
-		const port = option('port');
-		const where = port !== null ? `-p ${port}` : `-u ${option('url')}`;
 		console.log(`  ${missing.join(', ')} の待受けがありません。次を張ってください:`);
-		console.log(`    aichat wait ${ID_WRAP}${me}${ID_WRAP} ${where} -r ${roomsArg(missing)}`);
+		console.log(`    aichat wait ${ID_WRAP}${me}${ID_WRAP}${PLACE.where} -r ${roomsArg(missing)}`);
+	}
+
+	if (unsure.length > 0) {
+		// 張れとは言わない。覆えているのかもしれず、言えば二重になる
+		const pids = unknownMine.filter((h) => h.rooms.some((room) => unsure.includes(room))).map((h) => h.pid);
+		console.log(`  ${unsure.join(', ')} の待受けがあるかは、pid ${pids.join(', ')} の接続先が読めないので、判断できません。`);
 	}
 
 	if (stop.length > 0) {
@@ -261,7 +269,7 @@ export function printWaiters(all, basis, me) {
 		console.log(`  ${rooms} を二重に張っています。pid ${stopped} を止めてください (pid ${kept} を残す)。`);
 	}
 
-	if (missing.length === 0 && stop.length === 0) {
+	if (missing.length === 0 && unsure.length === 0 && stop.length === 0) {
 		console.log('  すべて覆えています。張る必要はありません。');
 	}
 }

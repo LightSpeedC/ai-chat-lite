@@ -7,6 +7,8 @@
 //! 外部クレートを使わないので正規表現は持たない。`readArg` に当たる読み取りは
 //! 手で書く。
 
+use crate::place::{env_label, port_of_url, read_env_url, EnvUrl, URL_ENV};
+
 /// 1 本の待受け
 #[derive(Debug, Clone, PartialEq)]
 pub struct Waiter {
@@ -253,20 +255,84 @@ pub struct Target {
 	/// 案内に出す形 (`:8787` ・ `example:9000` ・ `(未指定)`)
 	pub label: String,
 	pub rooms: Vec<String>,
-	/// 同じ場所かを比べるための番号。読めなければ 0
-	pub port: i64,
+	/// 同じ場所かを比べるための番号。`None` は、何とも一致しない
+	pub port: Option<i64>,
+	/// 接続先を読めなかったか。同じ場所とも別の場所とも決めつけない (i261230-02)
+	pub unknown: bool,
 }
 
-/// コマンドラインから、その待受けが見ている先を読む
-pub fn target_of(cmd: &str, default_room: &str) -> Target {
+/// 待受けのプロセスから読んだ、環境変数 `AICHAT_URL`
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProcessEnv {
+	/// 読めなかった
+	Unknown,
+	/// 変数が無い
+	Unset,
+	Value(String),
+}
+
+/// 接続先を引数で渡しているか。渡していなければ、環境変数を読む
+pub fn has_place_arg(cmd: &str) -> bool {
+	read_arg(cmd, "port", "p").is_some() || read_arg(cmd, "url", "u").is_some()
+}
+
+/// そのプロセスの環境変数 `AICHAT_URL` を読む。
+///
+/// 呼ぶのは待受けと決まったものだけにする。ほかのアプリの環境変数には秘密の値がある。
+pub fn process_env(pid: i64) -> ProcessEnv {
+	#[cfg(windows)]
+	return crate::winapi::env_url_of(pid as u32);
+
+	// Mac には /proc が無いので、読めないままになる
+	#[cfg(not(windows))]
+	match std::fs::read(format!("/proc/{}/environ", pid)) {
+		Err(_) => ProcessEnv::Unknown,
+		Ok(bytes) => String::from_utf8_lossy(&bytes)
+			.split('\0')
+			.find_map(|item| item.strip_prefix(URL_ENV)?.strip_prefix('=').map(|v| ProcessEnv::Value(v.to_string())))
+			.unwrap_or(ProcessEnv::Unset),
+	}
+}
+
+/// 環境の並び (`名前=値\0` が続き、空の項目で終わる) から `AICHAT_URL` を探す。
+///
+/// 形が合わなければ `Unknown`。位置がずれて別の所を読んだとき、「変数が無い」と
+/// 言い切らないため。node 版の `findEnvUrl` と同じ。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn find_env_url(block: &[u16]) -> ProcessEnv {
+	let mut found = ProcessEnv::Unset;
+	let mut from = 0;
+	for (at, code) in block.iter().enumerate() {
+		if *code != 0 {
+			continue;
+		}
+		if at == from {
+			return if from == 0 { ProcessEnv::Unknown } else { found };
+		}
+		let item = String::from_utf16_lossy(&block[from..at]);
+		from = at + 1;
+		// 先頭の = は、ドライブごとの現在のフォルダ (=C:=C:\…)。名前の区切りは 2 文字目から探す
+		let eq = match item.char_indices().skip(1).find(|(_, c)| *c == '=') {
+			Some((i, _)) => i,
+			None => return ProcessEnv::Unknown,
+		};
+		if found == ProcessEnv::Unset && item[..eq].eq_ignore_ascii_case(URL_ENV) {
+			found = ProcessEnv::Value(item[eq + 1..].to_string());
+		}
+	}
+	ProcessEnv::Unknown
+}
+
+/// その待受けが見ている先を読む。引数に無ければ、環境変数から読んだ値 `env` を使う
+pub fn target_of(cmd: &str, default_room: &str, env: &ProcessEnv) -> Target {
 	let port = read_arg(cmd, "port", "p");
 	let url = read_arg(cmd, "url", "u");
 	// 1 本が複数のルームを見られる。カンマで割って持つ
 	let rooms = rooms_from(read_arg(cmd, "room", "r").as_deref(), default_room);
 
 	if let Some(p) = port {
-		let num = p.parse().unwrap_or(0);
-		return Target { label: format!(":{}", p), rooms, port: num };
+		let num = p.parse().ok();
+		return Target { label: format!(":{}", p), rooms, port: num, unknown: false };
 	}
 	if let Some(u) = url {
 		// 仕組みの名前は落として host:port だけ出す
@@ -277,14 +343,32 @@ pub fn target_of(cmd: &str, default_room: &str) -> Target {
 		while label.ends_with('/') {
 			label.pop();
 		}
-		// 末尾の :数字 を番号として読む
-		let num = label
-			.rsplit_once(':')
-			.and_then(|(_, tail)| tail.parse::<i64>().ok())
-			.unwrap_or(0);
-		return Target { label, rooms, port: num };
+		return Target { label, rooms, port: Some(port_of_url(&u)), unknown: false };
 	}
-	Target { label: "(未指定)".to_string(), rooms, port: 0 }
+
+	let value = match env {
+		// どちらも無い待受けは、すぐ終了コード 2 で止まる。走っているなら、読んだ値のほうが実際とずれている
+		ProcessEnv::Unset => return Target { label: "(未指定)".to_string(), rooms, port: None, unknown: true },
+		ProcessEnv::Value(v) => read_env_url(v),
+		ProcessEnv::Unknown => EnvUrl::Bad,
+	};
+	match value {
+		EnvUrl::Ok { port, .. } => Target { label: env_label(port), rooms, port: Some(port as i64), unknown: false },
+		_ => Target { label: format!("({}、読めない)", URL_ENV), rooms, port: None, unknown: true },
+	}
+}
+
+/// 覆えていないルームを、「張ってよい」と「判断できない」に分ける。
+///
+/// 接続先が読めない自分の待受けが見ているルームは、覆えているのかもしれない。
+/// 張れと案内すると、同じルームを 2 本で見ることになる。node 版の `splitMissing` と同じ。
+pub fn split_missing(mine: &[&Found], unknown: &[&Found], rooms: &[String]) -> (Vec<String>, Vec<String>) {
+	let sees = |list: &[&Found], room: &String| list.iter().any(|h| h.target.rooms.contains(room));
+	rooms
+		.iter()
+		.filter(|room| !sees(mine, room))
+		.cloned()
+		.partition(|room| !sees(unknown, room))
 }
 
 /// 張り方の名前。出力に出るのは `aichat` ・ `aichat-node` ・ `node` の 3 つ
@@ -505,7 +589,9 @@ pub fn plan_unwait(found: &[Found], me: &str, basis_port: i64, basis_rooms: &[St
 		if h.id != me {
 			continue;
 		}
-		if h.target.port != basis_port {
+		if h.target.unknown {
+			strays.push((h.clone(), format!("接続先が読めない ({})", URL_ENV)));
+		} else if h.target.port != Some(basis_port) {
 			strays.push((h.clone(), format!("別の場所 ({})", h.target.label)));
 		} else if !same_rooms(&h.target.rooms) {
 			strays.push((h.clone(), format!("ルームが違う ({})", h.target.rooms.join(", "))));
@@ -549,7 +635,8 @@ mod tests {
 			target: Target {
 				label: format!(":{}", port),
 				rooms: rooms.iter().map(|s| s.to_string()).collect(),
-				port,
+				port: Some(port),
+				unknown: false,
 			},
 		}
 	}
@@ -734,32 +821,81 @@ mod tests {
 
 	#[test]
 	fn 見ている先をポートから読む() {
-		let t = target_of("aichat wait :me: -p 8787 -r public", "public");
+		// 引数があれば、環境変数の値は見ない
+		let env = ProcessEnv::Value("http://server.example:9000".to_string());
+		let t = target_of("aichat wait :me: -p 8787 -r public", "public", &env);
 		assert_eq!(t.label, ":8787");
-		assert_eq!(t.port, 8787);
+		assert_eq!(t.port, Some(8787));
 		assert_eq!(t.rooms, strs(&["public"]));
 	}
 
 	#[test]
 	fn 見ている先をURLから読む() {
 		// 仕組みの名前は落として host:port だけ出す
-		let t = target_of("aichat wait :me: -u http://example:9000/ -r a", "public");
+		let t = target_of("aichat wait :me: -u http://example:9000/ -r a", "public", &ProcessEnv::Unknown);
 		assert_eq!(t.label, "example:9000");
-		assert_eq!(t.port, 9000);
+		assert_eq!(t.port, Some(9000));
 	}
 
 	#[test]
-	fn 接続先が無ければ未指定と出す() {
-		let t = target_of("aichat wait :me:", "public");
+	fn 接続先が無ければ未指定と出し不明とする() {
+		let t = target_of("aichat wait :me:", "public", &ProcessEnv::Unset);
 		assert_eq!(t.label, "(未指定)");
-		assert_eq!(t.port, 0);
+		assert_eq!(t.port, None, "何とも一致しない");
+		assert!(t.unknown, "走っているのに接続先が無いのは、読み方がずれている");
 		assert_eq!(t.rooms, strs(&["public"]), "ルームは既定になる");
+	}
+
+	#[test]
+	fn 引数が無ければ環境変数の値を使いホスト名は出さない() {
+		let t = target_of("aichat wait :me:", "public", &ProcessEnv::Value("http://server.example:9000".to_string()));
+		assert_eq!((t.label.as_str(), t.port, t.unknown), (":9000 (AICHAT_URL)", Some(9000), false));
+	}
+
+	#[test]
+	fn 環境変数を読めないか値が使えなければ不明で何とも一致しない() {
+		for env in [ProcessEnv::Unknown, ProcessEnv::Value("https://server.example".to_string())] {
+			let t = target_of("aichat wait :me:", "public", &env);
+			assert_eq!((t.port, t.unknown), (None, true), "{:?}", env);
+		}
+	}
+
+	#[test]
+	fn unwait_接続先が読めない分は止めず理由を添える() {
+		let mut h = found(100, "me", 8787, &["public"]);
+		h.target = target_of("aichat wait :me: -r public", "public", &ProcessEnv::Unknown);
+		let plan = plan_unwait(&[h], "me", 8787, &strs(&["public"]));
+		assert!(plan.targets.is_empty());
+		assert!(plan.strays[0].1.contains("接続先が読めない"));
+	}
+
+	#[test]
+	fn 足りないルームを不明の待受けが覆っていれば張れとは言わない側に分ける() {
+		let (mine, unknown) = (found(1, "me", 1, &["a"]), found(2, "me", 1, &["b"]));
+		let (missing, unsure) = split_missing(&[&mine], &[&unknown], &strs(&["a", "b", "c"]));
+		assert_eq!((missing, unsure), (strs(&["c"]), strs(&["b"])));
+	}
+
+	#[test]
+	fn 環境の並びからAICHAT_URLを探す() {
+		let block = |items: &[&str], tail: &str| -> Vec<u16> {
+			let text: String = items.iter().map(|s| format!("{}\0", s)).collect();
+			format!("{}{}", text, tail).encode_utf16().collect()
+		};
+		let value = |v: &str| ProcessEnv::Value(v.to_string());
+		assert_eq!(find_env_url(&block(&["=C:=C:\\work", "A=1", "Aichat_Url=http://x:1", "B=2"], "\0")), value("http://x:1"));
+		assert_eq!(find_env_url(&block(&["AICHAT_URL_OLD=1", "MY_AICHAT_URL=2"], "\0")), ProcessEnv::Unset);
+		// 終わりの印が無い・= が無い・空なら、読めなかったものとする
+		assert_eq!(find_env_url(&block(&["A=1"], "")), ProcessEnv::Unknown);
+		assert_eq!(find_env_url(&block(&["AICHAT_URL=http://x:1"], "")), ProcessEnv::Unknown);
+		assert_eq!(find_env_url(&block(&["ごみ"], "\0")), ProcessEnv::Unknown);
+		assert_eq!(find_env_url(&[]), ProcessEnv::Unknown);
 	}
 
 	#[test]
 	fn 囲んで渡した複数ルームを読む() {
 		// 囲みを読み落とすと 2 ルームが 1 ルームに見え、二重に張らせてしまう
-		let t = target_of("aichat wait :me: -p 8787 -r \"public,ai-chat-lite\"", "public");
+		let t = target_of("aichat wait :me: -p 8787 -r \"public,ai-chat-lite\"", "public", &ProcessEnv::Unknown);
 		assert_eq!(t.rooms, strs(&["public", "ai-chat-lite"]));
 	}
 

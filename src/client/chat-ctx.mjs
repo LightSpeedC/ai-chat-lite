@@ -6,6 +6,7 @@ import { urlToHttpOptions } from 'node:url';
 import { ROOT, PORT, DEFAULT_ROOM } from '../server/config.mjs';
 import { WAIT_UNITS, DEFAULT_WAIT_SEC, ID_WRAP, ID_PATTERN, OPTIONS, REMOVED, REMOVED_COMMANDS, RETRY_INTERVAL_SEC, RETRY_TIMES, EXIT_UNREACHABLE, FLAGS, PROXY_READ_SEC } from './options.mjs';
 import { decideRoute, isOnceOnly, isServerReply, whereToCheck } from './chat-proxy.mjs';
+import { decidePlace, hideHost, URL_ENV } from './chat-place.mjs';
 
 /*
  * 共有する引数の解釈・通信・管理者トークン (i261216-01 で chat.mjs から切り出した)。
@@ -77,37 +78,55 @@ export function hasFlag(name) {
 }
 
 /**
+ * オプションの位置にある語と、その値。ほかのオプションの値になっている語は、語としては数えない。
+ *
+ * @returns {[string, string | undefined][]}
+ */
+function optionPairs() {
+	/** @type {[string, string | undefined][]} */
+	const pairs = [];
+	for (let i = 0; i < rest.length; i++) {
+		if (!rest[i].startsWith('-')) continue;
+		if (FLAGS.has(rest[i])) pairs.push([rest[i], undefined]);
+		else pairs.push([rest[i], rest[++i]]);
+	}
+	return pairs;
+}
+
+/**
  * 接続先を決める。
  *
  * --url はホストごと、--port は localhost のポートだけを変える。
  * 同じことを 2 通りで書けるため、両方あればエラーにする。片方を黙って
  * 優先すると、書いたつもりの側が効かずに気づけない。
  *
- * 既定値を持たない。環境変数も見ない。指定が無ければ null を返し、
- * 繋ぐ直前にエラーで止める。既定を本番のポートにすると、
- * テストのつもりで叩いたものが本番に入る。実際にそれが起きた。
- *
- * ここで止めずに null を返すのは、--help を接続先なしで出せるようにするため。
+ * 引数が無いときだけ、環境変数 AICHAT_URL を使う (i261230-02。決め方は chat-place.mjs)。
+ * どちらも無ければ決めずに返し、繋ぐ直前にエラーで止める。ここで止めないのは、
+ * --help を接続先なしで出せるようにするため。
  */
-export function resolveBase() {
-	const url = option('url');
-	const port = option('port');
-	if (url !== null && port !== null) {
-		console.error('--url と --port は同時に指定できません。どちらか一方にしてください。');
+function resolvePlace() {
+	const decided = decidePlace({
+		port: option('port'),
+		url: option('url'),
+		token: option('access-token'),
+		optionPairs: optionPairs(),
+		command,
+		env: process.env.AICHAT_URL,
+	});
+	if ('error' in decided) {
+		console.error(decided.error);
 		process.exit(2);
 	}
-	if (url !== null) return url.replace(/\/+$/, '');
-	if (port !== null) {
-		if (!/^\d+$/.test(port)) {
-			console.error(`--port には数だけを渡してください: ${port}`);
-			process.exit(2);
-		}
-		return `http://localhost:${port}`;
-	}
-	return null;
+	return decided.place;
 }
 
-export const BASE = resolveBase();
+export const PLACE = resolvePlace();
+
+/** 繋ぐ先。画面には PLACE.display を出す (環境変数から取ったときは、ホスト名を出さない) */
+export const BASE = PLACE.base;
+
+/** サーバーが返した文を画面に出す前に通す。環境変数から取ったホスト名を伏せる */
+const shown = (text) => (PLACE.fromEnv && BASE ? hideHost(String(text), new URL(BASE).hostname) : text);
 
 /**
  * 名乗る ID を渡す場所。コマンドの直後の位置引数に固定する。
@@ -183,9 +202,17 @@ export function requireConnectorId() {
 /** 繋ぐ前に接続先を確かめる。既定値を持たないので、指定が無ければここで止まる */
 export function requireBase() {
 	if (BASE) return BASE;
+	stopIfUndecidable();
 	console.error('接続先が指定されていません。--port <ポート> か --url <URL> を渡してください。');
-	console.error(`  本番: --port ${PORT}`);
+	console.error(`  本番: --port ${PORT}。環境変数 ${URL_ENV} に URL を設定しておけば、省ける`);
 	console.error('  テスト用: 置き場の server.json の port を使う');
+	process.exit(2);
+}
+
+/** 環境変数はあるが使えない・使わないとき、その理由を出して止まる */
+export function stopIfUndecidable() {
+	if (!PLACE.why) return;
+	for (const line of PLACE.why) console.error(line);
 	process.exit(2);
 }
 
@@ -541,7 +568,8 @@ function stopByProxy(status, check) {
  * 60 回すべて出すと 60 行になる。
  */
 export async function call(path, init) {
-	const base = requireBase();
+	requireBase();
+	const base = PLACE.display;
 	const headers = { ...(init?.headers ?? {}) };
 	if (ACCESS_TOKEN) headers['X-AiChat-Access-Token'] = ACCESS_TOKEN;
 
@@ -590,9 +618,10 @@ export async function call(path, init) {
 
 		// メンテナンス中。落ちているのではないので、同じように粘る
 		if (res.status === 503) {
-			lastReason = `メンテナンス中です (${json.detail ?? '理由の記載なし'})`;
+			const detail = shown(json.detail ?? '理由の記載なし');
+			lastReason = `メンテナンス中です (${detail})`;
 			if (!announced && retryTimes > 0) {
-				console.error(`メンテナンス中です: ${json.detail ?? '理由の記載なし'}`);
+				console.error(`メンテナンス中です: ${detail}`);
 				console.error(`  ${describeRetry()}繋ぎ直します`);
 				announced = true;
 			}
@@ -600,8 +629,8 @@ export async function call(path, init) {
 		}
 
 		if (!res.ok) {
-			console.error(`エラー (${res.status}): ${json.error ?? '不明'}`);
-			if (json.detail) console.error(`  ${json.detail}`);
+			console.error(`エラー (${res.status}): ${shown(json.error ?? '不明')}`);
+			if (json.detail) console.error(`  ${shown(json.detail)}`);
 			process.exit(1);
 		}
 		return json;

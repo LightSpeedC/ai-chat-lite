@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { PORT } from '../server/config.mjs';
 import { ID_WRAP, OPTIONS, COMMANDS, ADMIN_COMMANDS } from './options.mjs';
-import { width, BASE, CONNECTOR_ID, ROOM } from './chat-ctx.mjs';
+import { width, PLACE, CONNECTOR_ID, ROOM } from './chat-ctx.mjs';
 
 /*
  * 使い方の表示 (i261216-01 で chat.mjs から切り出した)。
@@ -45,7 +45,7 @@ export function usage() {
 
 	console.log(`ai-chat-lite クライアント
 
-  接続先: ${BASE ?? `(未指定)  ← --port ${PORT} か --url <URL> を渡してください`}
+  接続先: ${PLACE.display ?? `(未指定)  ← --port ${PORT} か --url <URL> を渡してください`}
   名乗る ID: ${CONNECTOR_ID ?? `(未指定)  ← コマンドの直後に ${ID_WRAP}<自分のID>${ID_WRAP} を置いてください`}
   ルーム: ${ROOM}         (--room で変更できる)
 
