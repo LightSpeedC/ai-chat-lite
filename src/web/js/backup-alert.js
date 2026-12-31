@@ -1,5 +1,5 @@
 /*
- * 控えが古いときの、帯と dialog (i261227-02、決定 80-D・81-A)。
+ * 控えが古いときの、帯と dialog (i261227-02、決定 80-D・81-A・86-B)。
  *
  * サーバが SSE の backup で送る状態を受け取り、帯はいつでも出す。dialog は、画面に
  * focus があるときだけ、その日に 1 回出す。出したらサーバへ知らせ、サーバが public へ
@@ -35,8 +35,8 @@ export function alertText(state, now) {
 	if (!state || state.items.length === 0) return '';
 	const lines = state.items.map(({ kind, label, reason, newest }) => {
 		if (reason === 'unreadable') return `${label}の控えの置き場を読めません。`;
-		// 毎時の控えが、ふだん頼る最新の控えになる
-		const what = kind === 'hourly' ? 'DB の控え' : `${label}の控え`;
+		// latest は、毎時・毎日・毎週・毎月の全部で一番新しい控え (86-B)
+		const what = kind === 'latest' ? 'DB の控え' : `${label}の控え`;
 		if (reason === 'none') return `${what}が 1 本もありません。`;
 		return `${what}が ${shortTime(newest)} から増えていません (${howLong(now - newest)})。`;
 	});

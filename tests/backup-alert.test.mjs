@@ -101,7 +101,7 @@ test('繋いだときに、いまの控えの状態が届く。どのルーム�
 	const [state] = backupEvents(await sse.read('event: presence'));
 	sse.close();
 	assert.equal(state.alert, true);
-	assert.deepEqual(state.items.map((i) => [i.kind, i.reason]), [['hourly', 'old']]);
+	assert.deepEqual(state.items.map((i) => [i.kind, i.reason]), [['latest', 'old']]);
 });
 
 test('繋いでいる間に状態が変わったら、その場で届く', async () => {

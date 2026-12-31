@@ -12,9 +12,9 @@ import { alertText, createBackupAlert, INPUT_PAUSE_MS } from '../src/web/js/back
 const HOUR = 3600 * 1000;
 const at = (text) => Date.parse(`${text.replaceAll('/', '-').replace(' ', 'T')}:00+09:00`);
 const NEWEST = at('2026/12/27 14:00');
-const hourly = { kind: 'hourly', label: '毎時', reason: 'old', newest: NEWEST };
+const latest = { kind: 'latest', label: '最新', reason: 'old', newest: NEWEST };
 const weekly = { kind: 'weekly', label: '毎週', reason: 'old', newest: at('2026/12/10 00:02') };
-const OLD = { date: '2026/12/27', alert: true, items: [hourly] };
+const OLD = { date: '2026/12/27', alert: true, items: [latest] };
 const FINE = { date: '2026/12/27', alert: false, items: [] };
 
 describe('文面', () => {
@@ -26,13 +26,13 @@ describe('文面', () => {
 	});
 
 	test('毎日・毎週・毎月は、どの控えかを書いて並べる', () => {
-		const text = alertText({ ...OLD, items: [hourly, weekly] }, at('2026/12/27 19:00'));
+		const text = alertText({ ...OLD, items: [latest, weekly] }, at('2026/12/27 19:00'));
 		assert.match(text, /DB の控えが 12\/27 14:00 から増えていません \(5 時間\)。毎週の控えが 12\/10 00:02 から増えていません \(17 日\)。/);
 	});
 
 	test('1 本も無い・読めないを、分けて書く', () => {
-		assert.match(alertText({ ...OLD, items: [{ ...hourly, reason: 'none', newest: null }] }, 0), /DB の控えが 1 本もありません。/);
-		assert.match(alertText({ ...OLD, items: [{ ...hourly, reason: 'unreadable', newest: null }] }, 0), /毎時の控えの置き場を読めません。/);
+		assert.match(alertText({ ...OLD, items: [{ ...latest, reason: 'none', newest: null }] }, 0), /DB の控えが 1 本もありません。/);
+		assert.match(alertText({ ...OLD, items: [{ kind: 'hourly', label: '毎時', reason: 'unreadable', newest: null }] }, 0), /毎時の控えの置き場を読めません。/);
 	});
 
 	test('古いものが無ければ空', () => assert.equal(alertText(FINE, 0), ''));

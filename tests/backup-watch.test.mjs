@@ -29,18 +29,19 @@ const ok = (...files) => ({ status: 'ok', files });
 const MISSING = { status: 'missing', files: [] };
 const UNREADABLE = { status: 'unreadable', files: [] };
 
-/** 毎日・毎週・毎月は新しいままにして、毎時だけを変える */
+/** 毎日・毎週・毎月は、古くはないが「最新」にもならない 2 日前にして、毎時だけを変える */
 const readings = (hourly, now, rest = {}) => ({
 	hourly,
-	daily: ok(file(now - HOUR)),
-	weekly: ok(file(now - HOUR)),
-	monthly: ok(file(now - HOUR)),
+	daily: ok(file(now - 2 * DAY)),
+	weekly: ok(file(now - 2 * DAY)),
+	monthly: ok(file(now - 2 * DAY)),
 	...rest,
 });
+const NO_REST = { daily: MISSING, weekly: ok(), monthly: MISSING };
 
 const NOW = at('2026/12/27 17:00');
-const judgeHourly = (hourly, awakeMs, now = NOW) =>
-	judgeBackup({ readings: readings(hourly, now), now, awakeMs }).hourly;
+const judgeAll = (hourly, awakeMs, rest) => judgeBackup({ readings: readings(hourly, NOW, rest), now: NOW, awakeMs });
+const judgeLatest = (...args) => judgeAll(...args).latest;
 
 describe('控えの日時は、名前から読む', () => {
 	test('名前の日時を JST として読む', () => {
@@ -58,36 +59,66 @@ describe('控えの日時は、名前から読む', () => {
 
 describe('「古い」の決め方', () => {
 	test('2 時間 59 分は古くない。3 時間を超え、90 分動いていれば古い', () => {
-		assert.equal(judgeHourly(ok(file(NOW - 3 * HOUR + MIN)), 5 * HOUR).verdict, 'fresh');
-		assert.equal(judgeHourly(ok(file(NOW - 3 * HOUR)), 5 * HOUR).verdict, 'fresh');
-		assert.equal(judgeHourly(ok(file(NOW - 3 * HOUR - MIN)), 90 * MIN).verdict, 'stale');
+		assert.equal(judgeLatest(ok(file(NOW - 3 * HOUR + MIN)), 5 * HOUR).verdict, 'fresh');
+		assert.equal(judgeLatest(ok(file(NOW - 3 * HOUR)), 5 * HOUR).verdict, 'fresh');
+		assert.equal(judgeLatest(ok(file(NOW - 3 * HOUR - MIN)), 90 * MIN).verdict, 'stale');
 	});
 
 	test('3 時間を超えても、動いて 89 分なら、まだ判定しない', () => {
-		assert.equal(judgeHourly(ok(file(NOW - 3 * HOUR - MIN)), 89 * MIN).verdict, 'pending');
+		assert.equal(judgeLatest(ok(file(NOW - 3 * HOUR - MIN)), 89 * MIN).verdict, 'pending');
 	});
 
 	test('24 時間を超えたら、30 分で古い。29 分ではまだ判定しない', () => {
-		assert.equal(judgeHourly(ok(file(NOW - DAY - MIN)), 30 * MIN).verdict, 'stale');
-		assert.equal(judgeHourly(ok(file(NOW - DAY - MIN)), 29 * MIN).verdict, 'pending');
+		assert.equal(judgeLatest(ok(file(NOW - DAY - MIN)), 30 * MIN).verdict, 'stale');
+		assert.equal(judgeLatest(ok(file(NOW - DAY - MIN)), 29 * MIN).verdict, 'pending');
 	});
 
-	test('1 本も無い・フォルダが無い・読めない、を分ける。どれも 90 分たってから', () => {
-		assert.deepEqual(
-			[ok(), MISSING, UNREADABLE].map((r) => judgeHourly(r, 90 * MIN)).map((j) => [j.verdict, j.reason]),
-			[['stale', 'none'], ['stale', 'none'], ['stale', 'unreadable']]
-		);
-		for (const r of [ok(), MISSING, UNREADABLE]) assert.equal(judgeHourly(r, 89 * MIN).verdict, 'pending');
+	// 86-B。毎時だけが止まっても、毎日の控えが取れた直後は「古い」としない
+	test('「最新」は、毎時・毎日・毎週・毎月の全部で一番新しい控えで見る (86-B)', () => {
+		for (const kind of ['daily', 'weekly', 'monthly']) {
+			const old = ok(file(NOW - 5 * HOUR));
+			const fresh = judgeLatest(old, DAY, { [kind]: ok(file(NOW - HOUR)) });
+			assert.deepEqual([fresh.verdict, fresh.newest], ['fresh', NOW - HOUR], kind);
+			const stale = judgeLatest(old, DAY, { [kind]: ok(file(NOW - 4 * HOUR)) });
+			assert.deepEqual([stale.verdict, stale.newest], ['stale', NOW - 4 * HOUR], kind);
+		}
+	});
+
+	test('毎時だけが古くても、毎時の行は出さない (86-B)', () => {
+		assert.equal(judgeAll(ok(file(NOW - 5 * HOUR)), DAY, { daily: ok(file(NOW - HOUR)) }).hourly.verdict, 'fresh');
+	});
+
+	test('どこにも 1 本も無ければ「無い」。90 分たってから', () => {
+		for (const r of [ok(), MISSING]) {
+			const judged = judgeLatest(r, 90 * MIN, NO_REST);
+			assert.deepEqual([judged.verdict, judged.reason], ['stale', 'none']);
+			assert.equal(judgeLatest(r, 89 * MIN, NO_REST).verdict, 'pending');
+		}
+	});
+
+	// 読めない毎時に新しい控えがあるかもしれない。ほかの区分の古い控えを「最新」と言い切らない
+	test('毎時を読めないときは、「最新」を判定せず、毎時を「読めない」とする', () => {
+		const judged = judgeAll(UNREADABLE, 90 * MIN);
+		assert.equal(judged.latest.verdict, 'pending');
+		assert.deepEqual([judged.hourly.verdict, judged.hourly.reason], ['stale', 'unreadable']);
+		assert.equal(judgeAll(UNREADABLE, 89 * MIN).hourly.verdict, 'pending');
+		assert.equal(judgeAll(UNREADABLE, DAY, NO_REST).latest.verdict, 'pending', '1 本も無いとも言わない');
+		assert.equal(judgeAll(UNREADABLE, DAY, { daily: ok(file(NOW - HOUR)) }).latest.verdict, 'fresh');
+	});
+
+	test('毎日を読めなくても、毎時が止まっていれば「最新」は古い', () => {
+		assert.equal(judgeLatest(ok(file(NOW - 5 * HOUR)), DAY, { daily: UNREADABLE }).verdict, 'stale');
 	});
 
 	test('大きさが 0 のものと、10 分より先の日時は数えない', () => {
 		const old = file(NOW - 5 * HOUR);
-		const judged = judgeHourly(ok(old, file(NOW - MIN, 0), file(NOW + 11 * MIN)), 2 * HOUR);
-		assert.equal(judged.verdict, 'stale');
-		assert.equal(judged.newest, NOW - 5 * HOUR);
-		assert.equal(judged.ignored.length, 2);
+		const judged = judgeAll(ok(old, file(NOW - MIN, 0), file(NOW + 11 * MIN)), 2 * HOUR);
+		assert.equal(judged.latest.verdict, 'stale');
+		assert.equal(judged.latest.newest, NOW - 5 * HOUR);
+		assert.equal(judged.hourly.ignored.length, 2);
+		assert.equal(judged.latest.ignored.length, 0, '同じ控えを 2 回ログに書かない');
 		// 時計のわずかなずれは許す
-		assert.equal(judgeHourly(ok(old, file(NOW + 9 * MIN)), 2 * HOUR).verdict, 'fresh');
+		assert.equal(judgeLatest(ok(old, file(NOW + 9 * MIN)), 2 * HOUR).verdict, 'fresh');
 	});
 
 	test('毎日は 3 日、毎週は 10 日、毎月は 35 日を超えたら古い (81-A)', () => {
@@ -166,7 +197,7 @@ describe('見張り', () => {
 		const state = w.watch.state();
 		assert.equal(state.alert, true);
 		assert.equal(state.date, '2026/12/27');
-		assert.deepEqual(state.items, [{ kind: 'hourly', label: '毎時', reason: 'old', newest: at('2026/12/27 12:00') }]);
+		assert.deepEqual(state.items, [{ kind: 'latest', label: '最新', reason: 'old', newest: at('2026/12/27 12:00') }]);
 		assert.deepEqual(w.states.at(-1), state);
 		assert.equal(w.count('WARN'), 1);
 		assert.equal(w.posted.length, 0);
@@ -277,6 +308,23 @@ describe('見張り', () => {
 		assert.equal(w.count('INFO'), infos);
 	});
 
+	// 86-B で選んだ動き。毎晩いったん消え、3 時間を過ぎるとまた出る
+	test('毎時だけが止まると、毎日の控えで警告が消え、3 時間を過ぎるとまた出る (86-B)', () => {
+		const w = setup();
+		w.runTo('2026/12/28 00:00');
+		assert.equal(w.watch.state().alert, true);
+		w.rest = { daily: ok(file(at('2026/12/28 00:01'))) };
+		w.runTo('2026/12/28 00:05');
+		assert.equal(w.watch.state().alert, false);
+		assert.deepEqual(w.watch.state().items, []);
+		w.runTo('2026/12/28 03:00');
+		assert.equal(w.watch.state().alert, false);
+		w.runTo('2026/12/28 03:05');
+		assert.deepEqual(w.watch.state().items.map((i) => [i.kind, i.newest]), [['latest', at('2026/12/28 00:01')]]);
+		w.watch.noteShown();
+		assert.match(w.posted.at(-1), /12\/28 00:01/);
+	});
+
 	test('毎日・毎週・毎月だけが古いときは、画面とログだけ。dialog と public には出さない (81-A)', () => {
 		const w = setup({ start: '2026/12/27 12:00' });
 		w.rest = { weekly: ok(file(at('2026/12/10 00:02'))), monthly: ok(file(at('2026/11/01 00:03'))) };
@@ -368,7 +416,7 @@ describe('見張り', () => {
 		w.watch.check();
 		assert.equal(w.count('WARN'), warns);
 		assert.equal(w.count('INFO'), infos + 1);
-		assert.match(w.logs.at(-1)[1], /戻りました.*毎時/);
+		assert.match(w.logs.at(-1)[1], /戻りました.*最新/);
 		assert.deepEqual(w.watch.state().items.map((i) => i.kind), ['weekly']);
 	});
 
@@ -430,6 +478,7 @@ describe('見張り', () => {
 	test('1 本も無いときは、dialog と public にも出す', () => {
 		const w = setup();
 		w.hourly = ok();
+		w.rest = NO_REST;
 		w.runTo('2026/12/27 14:00');
 		assert.equal(w.watch.state().alert, true);
 		w.watch.noteShown();
@@ -523,7 +572,8 @@ describe('_backup/ を読む', () => {
 		utimesSync(join(root, 'hourly', 'chat-20261227-112200.db.zip'), now / 1000, now / 1000);
 		const judged = judgeBackup({ readings: readBackups(root), now, awakeMs: DAY });
 		assert.equal(judged.hourly.newest, at('2026/12/27 11:22'));
-		assert.equal(judged.hourly.verdict, 'stale');
+		assert.equal(judged.latest.newest, at('2026/12/27 11:22'));
+		assert.equal(judged.latest.verdict, 'stale');
 	});
 
 	test('置き場ごと無ければ、全部「無い」', () => {

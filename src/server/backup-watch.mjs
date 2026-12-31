@@ -38,11 +38,18 @@ const AWAKE_MS = 90 * MIN;
 const AWAKE_LONG_MS = 30 * MIN;
 const LONG_MS = DAY;
 
-/** 3 時間増えなければ「古い」とする区分 (79-A)。dialog と public に出すのもこれだけ */
-const MAIN_KIND = 'hourly';
+/**
+ * 4 つの区分の全部で一番新しい控え (86-B)。dialog と public に出すのはこれだけ。
+ *
+ * 毎時だけが止まると、毎日 00:01 の控えで警告がいったん消え、3 時間を過ぎるとまた出る。
+ */
+const LATEST = 'latest';
+const LATEST_LIMIT = 3 * HOUR; // 79-A
 
-/** 区分ごとの「古い」とするまでの時間 (79-A・81-A) */
-const LIMITS = { hourly: 3 * HOUR, daily: 3 * DAY, weekly: 10 * DAY, monthly: 35 * DAY };
+/** 区分ごとの「古い」とするまでの時間 (81-A)。毎時は「最新」で見るので、読めないときだけ知らせる */
+const LIMITS = { hourly: Infinity, daily: 3 * DAY, weekly: 10 * DAY, monthly: 35 * DAY };
+
+const labelOf = (kind) => (kind === LATEST ? '最新' : KINDS[kind].label);
 
 /** focus が来ない日に public へ出す時刻 (JST の時) */
 const EVENING_HOUR = 18;
@@ -111,17 +118,18 @@ export function readBackups(backupRoot) {
 }
 
 /**
- * 区分ごとに、新しい・古い・まだ判定しない、を決める。ファイルも DB も触らない。
+ * 「最新」と区分ごとに、新しい・古い・まだ判定しない、を決める。ファイルも DB も触らない。
  *
  * 「まだ判定しない」を「新しい」と分けるのは、休止から戻って数え直す間に、
  * 出ている警告を消して「戻った」と書かないため。
  *
  * @param {{ readings: ReturnType<typeof readBackups>, now: number, awakeMs: number }} input
  * @returns {Record<string, { verdict: 'fresh' | 'stale' | 'pending', reason: '' | 'old' | 'none' | 'unreadable',
- *                            newest: number | null, ignored: string[] }>}
+ *                            newest: number | null, ignored: string[], unsure?: boolean }>}
+ *   unsure は、1 回だけの見え方かもしれず、続くのを待つもの
  */
 export function judgeBackup({ readings, now, awakeMs }) {
-	const judged = {};
+	const judged = { [LATEST]: null }; // 画面とログで先に並べる
 	for (const [kind, limit] of Object.entries(LIMITS)) {
 		const { status, files } = readings[kind];
 		const ignored = [];
@@ -135,21 +143,26 @@ export function judgeBackup({ readings, now, awakeMs }) {
 			}
 		}
 
-		let reason = '';
-		let needMs = AWAKE_MS;
-		if (status === 'unreadable') {
-			reason = 'unreadable';
-		} else if (newest === null) {
-			// 毎月の 1 本目ができるまで最長 1 か月かかる。毎時のほかは、無いだけでは騒がない
-			if (kind === MAIN_KIND) reason = 'none';
-		} else if (now - newest > limit) {
-			reason = 'old';
-			if (kind === MAIN_KIND && now - newest > LONG_MS) needMs = AWAKE_LONG_MS;
-		}
-		const verdict = reason === '' ? 'fresh' : awakeMs >= needMs ? 'stale' : 'pending';
+		// 毎月の 1 本目ができるまで最長 1 か月かかる。区分が空なだけでは騒がない
+		const reason = status === 'unreadable' ? 'unreadable' : newest !== null && now - newest > limit ? 'old' : '';
+		const verdict = reason === '' ? 'fresh' : awakeMs >= AWAKE_MS ? 'stale' : 'pending';
 		judged[kind] = { verdict, reason, newest, ignored };
 	}
+	judged[LATEST] = judgeLatest(judged, now, awakeMs);
 	return judged;
+}
+
+/** 全部の区分で一番新しい控えを見る (86-B) */
+function judgeLatest(judged, now, awakeMs) {
+	const times = Object.keys(LIMITS).map((kind) => judged[kind].newest).filter((time) => time !== null);
+	const newest = times.length > 0 ? Math.max(...times) : null;
+	const reason = newest === null ? 'none' : now - newest > LATEST_LIMIT ? 'old' : '';
+	const base = { reason, newest, ignored: [] };
+	if (reason === '') return { ...base, verdict: 'fresh' };
+	// 読めない毎時に新しい控えがあるかもしれない。毎時の「読めない」として知らせる
+	if (judged.hourly.reason === 'unreadable') return { ...base, verdict: 'pending' };
+	const needMs = newest !== null && now - newest > LONG_MS ? AWAKE_LONG_MS : AWAKE_MS;
+	return { ...base, verdict: awakeMs >= needMs ? 'stale' : 'pending', unsure: judged.hourly.newest === null };
 }
 
 /** 見張らない理由。見張るなら空 */
@@ -195,7 +208,7 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 	let awakeSince = null;  // 続けて動き始めた時刻
 	let lastCheck = null;
 	let stale = {};         // 区分 → { reason, newest }。古いものだけ
-	let mainJudged = false; // 直近の回で、毎時を「古い」と判定できたか (前の状態を保っただけなら false)
+	let latestJudged = false; // 直近の回で、「最新」を「古い」と判定できたか (前の状態を保っただけなら false)
 	const troubleSince = {}; // 区分 → 「読めない・無い」が始まった時刻
 	let state = { date: dateOf(now()), alert: false, items: [] };
 	let postedDate = '';    // public にあると分かっている日付
@@ -223,10 +236,11 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 
 	/**
 	 * 「読めない・無い」は、それが 90 分続くまで判定しない。
-	 * ウイルス対策が掴んだだけの 1 回で、帯や public に出さないため。
+	 * ウイルス対策が掴んだだけの 1 回で、帯や public に出さないため。毎時の控えが見えず、
+	 * ほかの区分の控えを「最新」とした回も同じに扱う。
 	 */
-	function settle(kind, { verdict, reason }, at) {
-		if (reason !== 'unreadable' && reason !== 'none') {
+	function settle(kind, { verdict, reason, unsure }, at) {
+		if (reason !== 'unreadable' && reason !== 'none' && !unsure) {
 			delete troubleSince[kind];
 			return verdict;
 		}
@@ -240,7 +254,7 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 		// 時計が戻ったときも数え直す
 		if (first || at - lastCheck > SLEEP_GAP_MS || at < lastCheck) awakeSince = at;
 		lastCheck = at;
-		mainJudged = false;
+		latestJudged = false;
 
 		const judged = judgeBackup({ readings: read(), now: at, awakeMs: at - awakeSince });
 		const next = {};
@@ -249,7 +263,7 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 			if (verdict === 'stale') next[kind] = { reason: one.reason, newest: one.newest };
 			// 判定できない間と、古かった区分が空になったときは、前のまま。「戻った」のは新しい控えを見たときだけ
 			else if (stale[kind] && (verdict === 'pending' || (one.newest === null && stale[kind].reason === 'old'))) next[kind] = stale[kind];
-			if (kind === MAIN_KIND) mainJudged = verdict === 'stale';
+			if (kind === LATEST) latestJudged = verdict === 'stale';
 		}
 		describeOdd(judged, first);
 		report(next, at);
@@ -261,9 +275,9 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 		if (ignored.length > 0) {
 			writeDaily('数えない控え', () => log.info(`控えの見張り: 大きさが 0 か、日時が先の控えは数えません: ${ignored.join('・')}`));
 		}
-		const empty = Object.keys(judged).filter((kind) => kind !== MAIN_KIND && judged[kind].newest === null && judged[kind].reason !== 'unreadable');
+		const empty = Object.keys(judged).filter((kind) => kind !== LATEST && judged[kind].newest === null && judged[kind].reason !== 'unreadable');
 		if (first && empty.length > 0) {
-			log.info(`控えの見張り: まだ 1 本も無い区分: ${empty.map((kind) => KINDS[kind].label).join('・')}`);
+			log.info(`控えの見張り: まだ 1 本も無い区分: ${empty.map(labelOf).join('・')}`);
 		}
 	}
 
@@ -273,13 +287,12 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 		const added = Object.keys(next).filter((kind) => stale[kind]?.reason !== next[kind].reason);
 		stale = next;
 
-		const items = Object.entries(stale).map(([kind, one]) => ({ kind, label: KINDS[kind].label, ...one }));
-		const main = stale[MAIN_KIND];
+		const items = Object.entries(stale).map(([kind, one]) => ({ kind, label: labelOf(kind), ...one }));
 		const before = JSON.stringify(state);
 		const newDay = state.date !== dateOf(at);
-		state = { date: dateOf(at), alert: Boolean(main) && main.reason !== 'unreadable', items };
+		state = { date: dateOf(at), alert: Boolean(stale[LATEST]), items };
 
-		if (gone.length > 0) log.info(`控えが戻りました: ${gone.map((kind) => KINDS[kind].label).join('・')}`);
+		if (gone.length > 0) log.info(`控えが戻りました: ${gone.map(labelOf).join('・')}`);
 		if (added.length > 0 || (newDay && items.length > 0)) {
 			log.warn(`控えが古くなっています。${items.map((i) => describeItem(i, at)).join(' / ')}`);
 		}
@@ -289,19 +302,19 @@ export function createBackupWatch({ readBackups: read, wasPostedToday, post, onC
 	/** 条件がそろっていれば public へ出す。出せなければ、次の回でもう一度試す */
 	function postIfDue() {
 		// 休止から戻った直後は、10 分ほどで控えが取れる。判定できるまで待つ
-		if (!state.alert || !mainJudged) return;
+		if (!state.alert || !latestJudged) return;
 		const at = now();
 		const today = dateOf(at);
 		if (postedDate === today) return;
 
-		const main = stale[MAIN_KIND];
-		const long = main.reason === 'none' || at - main.newest > LONG_MS;
+		const latest = stale[LATEST];
+		const long = latest.reason === 'none' || at - latest.newest > LONG_MS;
 		const evening = jst(at).getUTCHours() >= EVENING_HOUR;
 		if (wantedDate !== today && !(evening && long)) return;
 
 		const asked = guard('public の確認', wasPostedToday);
 		if (!asked.ok) return;
-		if (!asked.value && !guard('public への投稿', () => post(publicBody(main, at))).ok) return;
+		if (!asked.value && !guard('public への投稿', () => post(publicBody(latest, at))).ok) return;
 		postedDate = today;
 	}
 

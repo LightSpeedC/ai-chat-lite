@@ -46,7 +46,7 @@ const test = base.extend<{ server: Server }>({
 });
 
 const old = (date = '2026/12/30') => ({
-	date, alert: true, items: [{ kind: 'hourly', label: '毎時', reason: 'old', newest: Date.now() - 5 * HOUR - 60000 }],
+	date, alert: true, items: [{ kind: 'latest', label: '最新', reason: 'old', newest: Date.now() - 5 * HOUR - 60000 }],
 });
 const fine = { date: '2026/12/30', alert: false, items: [] };
 const band = (page: Page) => page.locator('#backup-band');
