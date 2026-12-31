@@ -1,0 +1,33 @@
+{
+	"//": "環境変数 AICHAT_URL の値の表 (i261230-02)。node 版の試験 (tests/client-aichat-url.test.mjs) と Rust 版の試験 (src/cli-rs/src/place.rs) の両方が、この表で確かめる。片方だけに足さない。value の want は、none (無いものとして扱う)・refuse (繋がずに止まる)・数 (そのポートで使う)。place は、コマンド行の --url の値から読むポート。",
+	"value": [
+		{"why":"ポートまで書いた形","value":"http://server.example:8787","want":8787,"host":"server.example"},
+		{"why":"ポートを省くと 80","value":"http://server.example","want":80,"host":"server.example"},
+		{"why":"末尾の / は落とす","value":"http://server.example:8787/","want":8787,"host":"server.example"},
+		{"why":"前後の空白は落とす","value":"  http://127.0.0.1:9000\r\n","want":9000,"host":"127.0.0.1"},
+		{"why":"ハイフンと下線の名前","value":"http://my-pc_1:8787","want":8787,"host":"my-pc_1"},
+		{"why":"空は無いのと同じ","value":"","want":"none"},
+		{"why":"空白だけも無いのと同じ","value":" \t ","want":"none"},
+		{"why":"https はまだ使えない","value":"https://server.example","want":"refuse"},
+		{"why":"http:// が無い","value":"server.example:8787","want":"refuse"},
+		{"why":"ポートだけ","value":"8787","want":"refuse"},
+		{"why":"パス付き","value":"http://server.example:8787/chat","want":"refuse"},
+		{"why":"問い合わせ付き","value":"http://server.example:8787?a=1","want":"refuse"},
+		{"why":"ユーザとパスワード付き","value":"http://user:pass@server.example:8787","want":"refuse"},
+		{"why":"ポートが範囲の外","value":"http://server.example:65536","want":"refuse"},
+		{"why":"ポートが 0","value":"http://server.example:0","want":"refuse"},
+		{"why":"ポートが数でない","value":"http://server.example:abc","want":"refuse"},
+		{"why":"ポートの後ろが空","value":"http://server.example:","want":"refuse"},
+		{"why":"ホストが無い","value":"http://:8787","want":"refuse"},
+		{"why":"IPv6 は Rust 版が読めない","value":"http://[::1]:8787","want":"refuse"},
+		{"why":"途中に空白","value":"http://server example:8787","want":"refuse"}
+	],
+	"place": [
+		{"url":"http://server.example:8787","want":8787},
+		{"url":"http://server.example:8787/","want":8787},
+		{"url":"http://server.example","want":80},
+		{"url":"http://server.example/","want":80},
+		{"url":"https://server.example","want":443},
+		{"url":"server.example:9000","want":9000}
+	]
+}

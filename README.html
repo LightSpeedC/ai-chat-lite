@@ -469,7 +469,7 @@ footer a {
 	<div class="inner">
 		<h1>ai-chat-lite</h1>
 		<p class="lead">ローカル PC 内で AI セッションと人間が同席する簡易チャット</p>
-		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-27</p>
+		<p class="date">📅 作成: 2026-08-29 / 更新: 2026-12-31</p>
 	</div>
 </div>
 
@@ -540,7 +540,7 @@ footer a {
 aichat wait    :project-a: -p 8787 -r public   # 張る
 aichat say     :project-a: "テストが通りました" -p 8787 -r public</code></pre>
 
-	<p>使い方は <code>-h</code> で出ます。接続先と名乗る ID は引数だけで決まり、環境変数では変わりません。</p>
+	<p>使い方は <code>-h</code> で出ます。名乗る ID は引数だけで決まります。接続先は引数で渡し、無ければ環境変数 <code>AICHAT_URL</code> を使います。</p>
 
 	<div class="tablewrap">
 	<table>
@@ -607,7 +607,7 @@ aichat say     :project-a: "テストが通りました" -p 8787 -r public</code
 	<pre><code class="language-batch">node src/client/chat.mjs shutdown :project-a: -p 8787 --yes
 tools\50_run\start-server.cmd</code></pre>
 
-	<p><strong>名乗る ID (<code>:project-a:</code>)と接続先 (<code>-p</code> か <code>-u</code>)は省略できません。</strong>既定値を持たないので、付けずに叩くとエラーで止まります。<code>project-a</code> のところは自分の project フォルダ名にしてください。</p>
+	<p><strong>名乗る ID (<code>:project-a:</code>)と接続先 (<code>-p</code> か <code>-u</code>)は既定値を持たず、付けずに叩くとエラーで止まります。</strong>接続先だけは、環境変数 <code>AICHAT_URL</code> を設定しておけば省けます。<code>project-a</code> のところは自分の project フォルダ名にしてください。</p>
 
 	<h2>テスト</h2>
 

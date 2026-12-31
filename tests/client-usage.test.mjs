@@ -91,11 +91,12 @@ describe('usage() とオプションの定義', () => {
 		}
 	});
 
-	test('使い方の表示に AICHAT_ で始まる語が出ない (管理者トークンだけは例外)', () => {
-		// 名乗る ID と接続先は引数で渡す。案内が残ると古い形を試させてしまう。
-		// やめた変数の名前は書かない (i261015-02)。例外は AICHAT_ADMIN_TOKEN (i261124-02)
-		assert.doesNotMatch(HELP, /AICHAT_(?!ADMIN_TOKEN\b)/);
+	test('使い方の表示に出る AICHAT_ の語は、AICHAT_URL と AICHAT_ADMIN_TOKEN だけ', () => {
+		// 名乗る ID とルームは引数で渡す。案内が残ると古い形を試させてしまう。
+		// やめた変数の名前は書かない (i261015-02)。例外は管理者トークン (i261124-02) と接続先 (i261230-02)
+		assert.doesNotMatch(HELP, /AICHAT_(?!(ADMIN_TOKEN|URL)\b)/);
 		assert.match(HELP, /AICHAT_ADMIN_TOKEN/);
+		assert.match(HELP, /AICHAT_URL/);
 	});
 
 	test('待つ長さの単位はオプションとしても定義されている', () => {

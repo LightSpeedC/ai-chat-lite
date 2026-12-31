@@ -10,6 +10,7 @@
  * 10 分を待たずに済むよう、「今」を引数で渡す。印は本物の時刻で付くので、
  * 今より先の時刻を渡せば、そのぶん経った後の判定になる。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';

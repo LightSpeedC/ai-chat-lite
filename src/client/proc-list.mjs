@@ -17,6 +17,8 @@
  * Mac ・ Linux では ps を使う (PowerShell が無い)。
  */
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { URL_ENV } from './chat-place.mjs';
 
 const TH32CS_SNAPPROCESS = 0x02;
 const PROCESS_QUERY_INFORMATION = 0x0400;
@@ -49,8 +51,34 @@ export function filetimeToJst(ticks) {
 	);
 }
 
-/** bun:ffi で一覧を取る。使えなければ null */
-async function listByBunFfi() {
+/*
+ * 読む位置。どれも非公開の並び (64 ビット)。
+ *
+ * PEB → ProcessParameters → CommandLine・Environment と辿る。Environment の大きさは
+ * ずっと後ろにあるので、コマンドラインとは別に読む。
+ */
+const PEB_PARAMS = 0x20;
+const PARAMS_COMMAND_LINE = 0x70;
+const PARAMS_ENVIRONMENT = 0x80;
+const PARAMS_ENVIRONMENT_SIZE = 0x3f0;
+
+/** 環境の並びの上限 (1 MB)。超えたら、位置がずれて別の値を読んだとみなす */
+const ENVIRONMENT_MAX = 1024 * 1024;
+
+/**
+ * Windows の API を、処理系の違いを消した形で持つ。
+ *
+ * @typedef {object} WinApi
+ * @property {(pid: number) => any} open 読み取りだけできる形で開く。開けなければ偽
+ * @property {(handle: any) => void} close
+ * @property {(handle: any) => Buffer | null} basicInfo PROCESS_BASIC_INFORMATION (48 バイト)
+ * @property {(handle: any, address: bigint, size: number) => Buffer | null} read
+ * @property {(handle: any) => string} createdAt
+ * @property {(visit: (pid: number, ppid: number, name: string) => void) => boolean} walk 全部のプロセスを回る
+ */
+
+/** bun:ffi で API を開く。使えなければ null @returns {Promise<WinApi | null>} */
+async function openByBunFfi() {
 	if (!isBun) return null;
 
 	let dlopen, FFIType, ptr;
@@ -83,102 +111,62 @@ async function listByBunFfi() {
 				returns: FFIType.i32,
 			},
 			CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
-		});
+		}).symbols;
 		const ntdll = dlopen('ntdll.dll', {
 			NtQueryInformationProcess: {
 				args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.ptr],
 				returns: FFIType.i32,
 			},
-		});
+		}).symbols;
 
-		const read = (handle, address, size) => {
-			const out = new ArrayBuffer(size);
-			const got = new ArrayBuffer(8);
-			const ok = k32.symbols.ReadProcessMemory(handle, address, ptr(out), BigInt(size), ptr(got));
-			return ok ? new DataView(out) : null;
-		};
-
-		const openRead = (pid) => k32.symbols.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid);
-
-		const commandLineOf = (pid) => {
-			const handle = openRead(pid);
-			if (!handle) return null;
-			try {
-				const pbi = new ArrayBuffer(48);
+		return {
+			open: (pid) => k32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid),
+			close: (handle) => void k32.CloseHandle(handle),
+			basicInfo(handle) {
+				const info = new ArrayBuffer(48);
 				const len = new ArrayBuffer(4);
-				if (ntdll.symbols.NtQueryInformationProcess(handle, 0, ptr(pbi), 48, ptr(len)) !== 0) return null;
-				const peb = new DataView(pbi).getBigUint64(8, true);
-				if (peb === 0n) return null;
-				const pebView = read(handle, Number(peb), 0x30);
-				if (!pebView) return null;
-				const params = pebView.getBigUint64(0x20, true);
-				const pv = read(handle, Number(params), 0x80);
-				if (!pv) return null;
-				const cmdLen = pv.getUint16(0x70, true);
-				const cmdPtr = pv.getBigUint64(0x78, true);
-				if (cmdLen === 0 || cmdPtr === 0n) return null;
-				const cv = read(handle, Number(cmdPtr), cmdLen);
-				if (!cv) return null;
-				let text = '';
-				for (let i = 0; i < cmdLen; i += 2) text += String.fromCharCode(cv.getUint16(i, true));
-				return text;
-			} finally {
-				k32.symbols.CloseHandle(handle);
-			}
-		};
-
-		const createdAtOf = (pid) => {
-			const handle = openRead(pid);
-			if (!handle) return '';
-			try {
+				return ntdll.NtQueryInformationProcess(handle, 0, ptr(info), 48, ptr(len)) === 0 ? Buffer.from(info) : null;
+			},
+			read(handle, address, size) {
+				const out = new ArrayBuffer(size);
+				const got = new ArrayBuffer(8);
+				return k32.ReadProcessMemory(handle, Number(address), ptr(out), BigInt(size), ptr(got)) ? Buffer.from(out) : null;
+			},
+			createdAt(handle) {
 				const times = new ArrayBuffer(32);
-				const ok = k32.symbols.GetProcessTimes(
-					handle,
-					ptr(times),
-					ptr(times, 8),
-					ptr(times, 16),
-					ptr(times, 24)
-				);
-				if (!ok) return '';
-				return filetimeToJst(new DataView(times).getBigUint64(0, true));
-			} finally {
-				k32.symbols.CloseHandle(handle);
-			}
-		};
+				const ok = k32.GetProcessTimes(handle, ptr(times), ptr(times, 8), ptr(times, 16), ptr(times, 24));
+				return ok ? filetimeToJst(new DataView(times).getBigUint64(0, true)) : '';
+			},
+			walk(visit) {
+				const snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+				if (!snap) return false;
 
-		const snap = k32.symbols.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-		if (!snap) return null;
-
-		const buf = new ArrayBuffer(ENTRY_SIZE);
-		const view = new DataView(buf);
-		view.setUint32(0, ENTRY_SIZE, true);
-
-		const rows = [];
-		let ok = k32.symbols.Process32FirstW(snap, ptr(buf));
-		while (ok) {
-			const pid = view.getUint32(8, true);
-			const cmd = commandLineOf(pid);
-			if (cmd) {
-				let name = '';
-				for (let i = 44; i < ENTRY_SIZE; i += 2) {
-					const c = view.getUint16(i, true);
-					if (c === 0) break;
-					name += String.fromCharCode(c);
+				const buf = new ArrayBuffer(ENTRY_SIZE);
+				const view = new DataView(buf);
+				view.setUint32(0, ENTRY_SIZE, true);
+				let ok = k32.Process32FirstW(snap, ptr(buf));
+				while (ok) {
+					let name = '';
+					for (let i = 44; i < ENTRY_SIZE; i += 2) {
+						const c = view.getUint16(i, true);
+						if (c === 0) break;
+						name += String.fromCharCode(c);
+					}
+					visit(view.getUint32(8, true), view.getUint32(32, true), name);
+					view.setUint32(0, ENTRY_SIZE, true);
+					ok = k32.Process32NextW(snap, ptr(buf));
 				}
-				rows.push({ pid, ppid: view.getUint32(32, true), name, cmd, at: createdAtOf(pid) });
-			}
-			view.setUint32(0, ENTRY_SIZE, true);
-			ok = k32.symbols.Process32NextW(snap, ptr(buf));
-		}
-		k32.symbols.CloseHandle(snap);
-		return rows.length > 0 ? rows : null;
+				k32.CloseHandle(snap);
+				return true;
+			},
+		};
 	} catch {
 		return null;
 	}
 }
 
-/** koffi で一覧を取る \(node 用\)。使えなければ null */
-async function listByKoffi() {
+/** koffi で API を開く (node 用)。使えなければ null @returns {Promise<WinApi | null>} */
+async function openByKoffi() {
 	if (isBun) return null;
 
 	let koffi;
@@ -220,75 +208,167 @@ async function listByKoffi() {
 			'int NtQueryInformationProcess(void *proc, uint32 kind, _Out_ void *info, uint32 len, _Out_ uint32 *out)'
 		);
 
-		const openRead = (pid) => OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid);
-
-		const read = (handle, address, size) => {
-			const buf = Buffer.alloc(size);
-			const got = [0n];
-			return ReadProcessMemory(handle, koffi.as(address, 'void *'), buf, size, got) ? buf : null;
-		};
-
-		const commandLineOf = (pid) => {
-			const handle = openRead(pid);
-			if (!handle) return null;
-			try {
-				const pbi = Buffer.alloc(48);
-				const outLen = [0];
-				if (NtQueryInformationProcess(handle, 0, pbi, 48, outLen) !== 0) return null;
-				const peb = pbi.readBigUInt64LE(8);
-				if (peb === 0n) return null;
-				const pebBuf = read(handle, peb, 0x30);
-				if (!pebBuf) return null;
-				const params = pebBuf.readBigUInt64LE(0x20);
-				const pv = read(handle, params, 0x80);
-				if (!pv) return null;
-				const cmdLen = pv.readUInt16LE(0x70);
-				const cmdPtr = pv.readBigUInt64LE(0x78);
-				if (cmdLen === 0 || cmdPtr === 0n) return null;
-				const cv = read(handle, cmdPtr, cmdLen);
-				return cv ? cv.toString('utf16le') : null;
-			} finally {
-				CloseHandle(handle);
-			}
-		};
-
-		const createdAtOf = (pid) => {
-			const handle = openRead(pid);
-			if (!handle) return '';
-			try {
+		return {
+			open: (pid) => OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid),
+			close: (handle) => void CloseHandle(handle),
+			basicInfo(handle) {
+				const info = Buffer.alloc(48);
+				return NtQueryInformationProcess(handle, 0, info, 48, [0]) === 0 ? info : null;
+			},
+			read(handle, address, size) {
+				const buf = Buffer.alloc(size);
+				return ReadProcessMemory(handle, koffi.as(address, 'void *'), buf, size, [0n]) ? buf : null;
+			},
+			createdAt(handle) {
 				const creation = Buffer.alloc(8);
 				const other = Buffer.alloc(8);
-				if (!GetProcessTimes(handle, creation, other, other, other)) return '';
-				return filetimeToJst(creation.readBigUInt64LE(0));
-			} finally {
-				CloseHandle(handle);
-			}
-		};
+				return GetProcessTimes(handle, creation, other, other, other) ? filetimeToJst(creation.readBigUInt64LE(0)) : '';
+			},
+			walk(visit) {
+				const snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+				if (!snap) return false;
 
-		const snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-		if (!snap) return null;
-
-		const entry = { dwSize: koffi.sizeof(PROCESSENTRY32W) };
-		const rows = [];
-		let ok = Process32FirstW(snap, entry);
-		while (ok) {
-			const pid = entry.th32ProcessID;
-			const cmd = commandLineOf(pid);
-			if (cmd) {
-				let name = '';
-				for (const c of entry.szExeFile) {
-					if (c === 0) break;
-					name += String.fromCharCode(c);
+				const entry = { dwSize: koffi.sizeof(PROCESSENTRY32W) };
+				let ok = Process32FirstW(snap, entry);
+				while (ok) {
+					let name = '';
+					for (const c of entry.szExeFile) {
+						if (c === 0) break;
+						name += String.fromCharCode(c);
+					}
+					visit(entry.th32ProcessID, entry.th32ParentProcessID, name);
+					entry.dwSize = koffi.sizeof(PROCESSENTRY32W);
+					ok = Process32NextW(snap, entry);
 				}
-				rows.push({ pid, ppid: entry.th32ParentProcessID, name, cmd, at: createdAtOf(pid) });
-			}
-			entry.dwSize = koffi.sizeof(PROCESSENTRY32W);
-			ok = Process32NextW(snap, entry);
-		}
-		CloseHandle(snap);
-		return rows.length > 0 ? rows : null;
+				CloseHandle(snap);
+				return true;
+			},
+		};
 	} catch {
 		return null;
+	}
+}
+
+/**
+ * 開いた API。1 度だけ開いて使い回す。
+ *
+ * 開き直すと koffi が同じ名前の構造体を断り、2 回目の一覧が PowerShell へ落ちていた
+ * (unwait は止めたあとで数え直すので、いつも踏んでいた)。
+ *
+ * @type {Promise<WinApi | null> | null}
+ */
+let opened = null;
+function winApi() {
+	opened ??= process.platform === 'win32' ? openByBunFfi().then((api) => api ?? openByKoffi()) : Promise.resolve(null);
+	return opened;
+}
+
+/** ProcessParameters の番地を返す。辿れなければ null */
+function paramsOf(api, handle) {
+	const peb = api.basicInfo(handle)?.readBigUInt64LE(8) ?? 0n;
+	if (peb === 0n) return null;
+	const params = api.read(handle, peb, 0x30)?.readBigUInt64LE(PEB_PARAMS) ?? 0n;
+	return params === 0n ? null : params;
+}
+
+/** コマンドラインを読む。読めなければ null */
+function commandLineOf(api, handle) {
+	const params = paramsOf(api, handle);
+	const head = params === null ? null : api.read(handle, params, 0x80);
+	if (!head) return null;
+	const length = head.readUInt16LE(PARAMS_COMMAND_LINE);
+	const address = head.readBigUInt64LE(PARAMS_COMMAND_LINE + 8);
+	if (length === 0 || address === 0n) return null;
+	return api.read(handle, address, length)?.toString('utf16le') ?? null;
+}
+
+/** API を直に呼んで一覧を取る。取れなければ null */
+async function listByApi() {
+	const api = await winApi();
+	if (!api) return null;
+
+	try {
+		const rows = [];
+		const walked = api.walk((pid, ppid, name) => {
+			const handle = api.open(pid);
+			if (!handle) return;
+			try {
+				const cmd = commandLineOf(api, handle);
+				if (cmd) rows.push({ pid, ppid, name, cmd, at: api.createdAt(handle) });
+			} finally {
+				api.close(handle);
+			}
+		});
+		return walked && rows.length > 0 ? rows : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * 環境の並び (UTF-16 の `名前=値\0` が続き、空の項目で終わる) から AICHAT_URL を探す。
+ *
+ * 形が合わなければ undefined (読めなかった) を返す。位置がずれて別の所を読んだとき、
+ * 「変数が無い」と言い切らないため。ほかの変数の値は、どこにも残さない。
+ *
+ * @param {Buffer} block
+ * @returns {string | null | undefined} null は変数が無い
+ */
+export function findEnvUrl(block) {
+	if (block.length % 2 !== 0) return undefined;
+
+	let found = null;
+	let from = 0;
+	for (let at = 0; at < block.length; at += 2) {
+		if (block.readUInt16LE(at) !== 0) continue;
+		if (at === from) return from === 0 ? undefined : found;
+		const item = block.toString('utf16le', from, at);
+		// 先頭の = は、ドライブごとの現在のフォルダ (=C:=C:\…)。名前の区切りは 2 文字目から探す
+		const eq = item.indexOf('=', 1);
+		if (eq < 0) return undefined;
+		if (found === null && item.slice(0, eq).toUpperCase() === URL_ENV) found = item.slice(eq + 1);
+		from = at + 2;
+	}
+	return undefined;
+}
+
+/**
+ * そのプロセスの環境変数 AICHAT_URL を読む (i261230-02)。
+ *
+ * 接続先を引数で渡さない待受けは、これを読まないと、どこを見ているか分からない。
+ * 呼ぶのは待受けと決まったものだけにする。ほかのアプリの環境変数には秘密の値がある。
+ *
+ * @param {number} pid
+ * @returns {Promise<string | null | undefined>} null は変数が無い、undefined は読めない
+ */
+export async function envUrlOf(pid) {
+	if (process.platform === 'linux') {
+		try {
+			const items = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
+			return items.find((s) => s.startsWith(`${URL_ENV}=`))?.slice(URL_ENV.length + 1) ?? null;
+		} catch {
+			return undefined;
+		}
+	}
+
+	const api = await winApi();
+	if (!api) return undefined;
+	try {
+		const handle = api.open(pid);
+		if (!handle) return undefined;
+		try {
+			const params = paramsOf(api, handle);
+			if (params === null) return undefined;
+			const address = api.read(handle, params + BigInt(PARAMS_ENVIRONMENT), 8)?.readBigUInt64LE(0) ?? 0n;
+			const size = api.read(handle, params + BigInt(PARAMS_ENVIRONMENT_SIZE), 8)?.readBigUInt64LE(0) ?? 0n;
+			if (address === 0n || size === 0n || size > BigInt(ENVIRONMENT_MAX)) return undefined;
+			const block = api.read(handle, address, Number(size));
+			return block ? findEnvUrl(block) : undefined;
+		} finally {
+			api.close(handle);
+		}
+	} catch {
+		return undefined;
 	}
 }
 
@@ -360,10 +440,6 @@ export function listByPs() {
 export async function listProcesses() {
 	if (process.platform !== 'win32') return listByPs();
 
-	// 1. API を直に呼ぶ
-	const direct = (await listByBunFfi()) ?? (await listByKoffi());
-	if (direct) return direct;
-
-	// 2. PowerShell
-	return listByPowerShell();
+	// 1. API を直に呼ぶ  2. PowerShell
+	return (await listByApi()) ?? listByPowerShell();
 }

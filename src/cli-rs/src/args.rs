@@ -89,6 +89,24 @@ impl Args {
 		out
 	}
 
+	/// オプションの位置にある語。ほかのオプションの値になっている語は含まない。
+	/// `flags` は `positionals` と同じ
+	pub fn option_words(&self, flags: &[String]) -> Vec<&str> {
+		let mut out = Vec::new();
+		let mut i = 0;
+		while i < self.rest.len() {
+			let word = &self.rest[i];
+			if word.starts_with('-') {
+				out.push(word.as_str());
+				if !flags.iter().any(|f| f == word) {
+					i += 1;
+				}
+			}
+			i += 1;
+		}
+		out
+	}
+
 	/// 渡された語の全体 (廃止したオプションを探すのに使う)
 	pub fn words(&self) -> &[String] {
 		&self.words

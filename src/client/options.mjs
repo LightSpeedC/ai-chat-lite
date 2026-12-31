@@ -128,7 +128,7 @@ export const OPTIONS = [
 	{ long: 'yes', short: null, arg: '', cmd: 'restart', desc: 'サーバーを再起動することを承知した印。付けなければ再起動しない' },
 	{ long: 'yes', short: null, arg: '', cmd: 'shutdown', desc: 'サーバーを落とすことを承知した印。付けなければ落とさない' },
 	{ long: 'port', short: 'p', arg: '<ポート>', cmd: null, desc: 'localhost のポートだけを変える' },
-	{ long: 'url', short: 'u', arg: '<URL>', cmd: null, desc: '接続先。ホストごと変える (--port とは併用できない)' },
+	{ long: 'url', short: 'u', arg: '<URL>', cmd: null, desc: '接続先。ホストごと変える (--port とは併用できない)。どちらも無ければ環境変数 AICHAT_URL を使う' },
 	{ long: 'room', short: 'r', arg: '<id[,id]>', cmd: null, desc: 'ルームを変える。カンマ区切りは wait・waiters・unwait だけ' },
 	{ long: 'access-token', short: 'a', arg: '<値>', cmd: null, desc: 'サーバーから求められたときに渡す。ふだんは要らない' },
 	{ long: 'admin-token', short: null, arg: '<値>', cmd: null, desc: '管理者トークン (restart・shutdown・admin)。無ければ環境変数 AICHAT_ADMIN_TOKEN、接続先が同じ PC ならプロジェクトの _secrets/admin.token' },

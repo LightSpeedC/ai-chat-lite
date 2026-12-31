@@ -327,9 +327,10 @@ describe('どこを待っているかを読む', () => {
 		assert.equal(t.target, '127.0.0.1:49406');
 	});
 
-	test('接続先を書いていなければ (未指定) と出す', () => {
-		// 実際には繋ぐ前に止まるが、読めないものを空欄にはしない
-		const t = targetOf('aichat.exe wait :project-a:');
+	test('接続先の引数も環境変数も無ければ (未指定) と出す', () => {
+		// 実際には繋ぐ前に止まるが、読めないものを空欄にはしない。
+		// 環境変数から読む分は client-aichat-url.test.mjs が見る
+		const t = targetOfRaw('aichat.exe wait :project-a:', DEFAULT_ROOM, null);
 
 		assert.equal(t.target, '(未指定)');
 	});
