@@ -3,6 +3,7 @@
  *
  * 何を守るかと、分け方は client-proxy.test.mjs の頭に書いてある。
  */
+import './helpers/no-proxy-env.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 

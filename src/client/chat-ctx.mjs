@@ -6,7 +6,7 @@ import { urlToHttpOptions } from 'node:url';
 import { ROOT, PORT, DEFAULT_ROOM } from '../server/config.mjs';
 import { WAIT_UNITS, DEFAULT_WAIT_SEC, ID_WRAP, ID_PATTERN, OPTIONS, REMOVED, REMOVED_COMMANDS, RETRY_INTERVAL_SEC, RETRY_TIMES, EXIT_UNREACHABLE, FLAGS, PROXY_READ_SEC } from './options.mjs';
 import { decideRoute, isOnceOnly, isServerReply, whereToCheck } from './chat-proxy.mjs';
-import { decidePlace, URL_ENV } from './chat-place.mjs';
+import { decidePlace, hideHost, URL_ENV } from './chat-place.mjs';
 
 /*
  * 共有する引数の解釈・通信・管理者トークン (i261216-01 で chat.mjs から切り出した)。
@@ -77,15 +77,20 @@ export function hasFlag(name) {
 	return WORDS.includes(`--${name}`) || (short ? WORDS.includes(`-${short}`) : false);
 }
 
-/** オプションの位置にある語。ほかのオプションの値になっている語は含まない */
-function optionWords() {
-	const words = [];
+/**
+ * オプションの位置にある語と、その値。ほかのオプションの値になっている語は、語としては数えない。
+ *
+ * @returns {[string, string | undefined][]}
+ */
+function optionPairs() {
+	/** @type {[string, string | undefined][]} */
+	const pairs = [];
 	for (let i = 0; i < rest.length; i++) {
 		if (!rest[i].startsWith('-')) continue;
-		words.push(rest[i]);
-		if (!FLAGS.has(rest[i])) i++;
+		if (FLAGS.has(rest[i])) pairs.push([rest[i], undefined]);
+		else pairs.push([rest[i], rest[++i]]);
 	}
-	return words;
+	return pairs;
 }
 
 /**
@@ -100,12 +105,11 @@ function optionWords() {
  * --help を接続先なしで出せるようにするため。
  */
 function resolvePlace() {
-	const words = optionWords();
 	const decided = decidePlace({
 		port: option('port'),
 		url: option('url'),
-		hasToken: words.includes('--access-token') || words.includes('-a'),
-		optionWords: words,
+		token: option('access-token'),
+		optionPairs: optionPairs(),
 		command,
 		env: process.env.AICHAT_URL,
 	});
@@ -120,6 +124,9 @@ export const PLACE = resolvePlace();
 
 /** 繋ぐ先。画面には PLACE.display を出す (環境変数から取ったときは、ホスト名を出さない) */
 export const BASE = PLACE.base;
+
+/** サーバーが返した文を画面に出す前に通す。環境変数から取ったホスト名を伏せる */
+const shown = (text) => (PLACE.fromEnv && BASE ? hideHost(String(text), new URL(BASE).hostname) : text);
 
 /**
  * 名乗る ID を渡す場所。コマンドの直後の位置引数に固定する。
@@ -611,9 +618,10 @@ export async function call(path, init) {
 
 		// メンテナンス中。落ちているのではないので、同じように粘る
 		if (res.status === 503) {
-			lastReason = `メンテナンス中です (${json.detail ?? '理由の記載なし'})`;
+			const detail = shown(json.detail ?? '理由の記載なし');
+			lastReason = `メンテナンス中です (${detail})`;
 			if (!announced && retryTimes > 0) {
-				console.error(`メンテナンス中です: ${json.detail ?? '理由の記載なし'}`);
+				console.error(`メンテナンス中です: ${detail}`);
 				console.error(`  ${describeRetry()}繋ぎ直します`);
 				announced = true;
 			}
@@ -621,8 +629,8 @@ export async function call(path, init) {
 		}
 
 		if (!res.ok) {
-			console.error(`エラー (${res.status}): ${json.error ?? '不明'}`);
-			if (json.detail) console.error(`  ${json.detail}`);
+			console.error(`エラー (${res.status}): ${shown(json.error ?? '不明')}`);
+			if (json.detail) console.error(`  ${shown(json.detail)}`);
 			process.exit(1);
 		}
 		return json;

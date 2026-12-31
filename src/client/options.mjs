@@ -164,7 +164,7 @@ export const COMMANDS = [
 	{ name: 'recent', arg: '', desc: '直近の履歴を出す' },
 	{ name: 'who', arg: '', desc: '参加者と状態を出す' },
 	{ name: 'waiters', arg: ':<id>:', offline: true, desc: '待受けが何本走っているかを数える。サーバーには繋がない' },
-	{ name: 'unwait', arg: ':<id>:', offline: true, desc: '自分の待受けを止める。接続先とルームが -p・-r と完全に一致した分だけ。サーバーには繋がない' },
+	{ name: 'unwait', arg: ':<id>:', offline: true, desc: '自分の待受けを止める。接続先とルームが -p (無ければ AICHAT_URL)・-r と完全に一致した分だけ。サーバーには繋がない' },
 	{ name: 'dump', arg: '', desc: '全ルームの発言を JSONL に書き出す (片付けたものも含む)' },
 	{ name: 'leave', arg: ':<id>:', desc: '離脱を知らせる' },
 	{ name: 'archive', arg: ':<id>: <種別> <対象>', desc: '片付ける。種別は message / connector / room。先に件数を出し、対象名の入力を求める (背面からは --yes)' },

@@ -8,6 +8,8 @@
 //!   - `--access-token` がある (101-A)。あるサーバー用のトークンを、別のサーバーへ送らない
 //!   - restart ・ shutdown ・ admin (102-A)。どのサーバーかを毎回書く
 //!   - `--port` ・ `--url` を書いたのに、値が取れない
+//!   - ほかのオプションの値が、接続先やトークンのオプションになっている (`-r $room -p 1234` の
+//!     `$room` が空で、引数ごと消えた形)。書いたつもりの `-p` や `-a` を見落とす
 //!
 //! 環境変数の値はホスト名を含むので、画面にはポートだけを出す。
 //!
@@ -22,6 +24,14 @@ pub const URL_ENV: &str = "AICHAT_URL";
 
 /// `AICHAT_URL` を使わず、接続先の引数を必須にするコマンド (102-A)
 const NEEDS_ARG: [&str; 3] = ["restart", "shutdown", "admin"];
+
+/// 値を好きに書けるオプション。`--find -p` は、-p という語を探しているだけである
+const FREE_TEXT: [&str; 2] = ["--find", "--description"];
+
+/// 接続先かアクセストークンのオプションに見える語か
+fn is_place_word(word: &str) -> bool {
+	["--port", "--url", "--access-token", "-p", "-u", "-a"].contains(&word.split('=').next().unwrap_or(""))
+}
 
 /// `AICHAT_URL` の値の読み取り
 #[derive(Debug, PartialEq)]
@@ -71,6 +81,33 @@ pub fn env_label(port: u16) -> String {
 	format!(":{} ({})", port, URL_ENV)
 }
 
+/// サーバーが返した文から、`AICHAT_URL` のホスト名を伏せる。大文字と小文字は区別しない。
+///
+/// サーバーは、許していない Host を断るとき、その値を文に入れて返す。
+pub fn hide_host(text: &str, host: &str) -> String {
+	let is_name = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-');
+	let (bytes, len) = (text.as_bytes(), host.len());
+	let mut out = String::new();
+	let mut from = 0;
+	let mut at = 0;
+	while len > 0 && at + len <= bytes.len() {
+		// host は ASCII だけなので、当たった前後は文字の境目になる
+		let hit = bytes[at..at + len].eq_ignore_ascii_case(host.as_bytes())
+			&& !is_name(at.checked_sub(1).and_then(|i| bytes.get(i)))
+			&& !is_name(bytes.get(at + len));
+		if hit {
+			out.push_str(&text[from..at]);
+			out.push_str(&format!("({} のホスト)", URL_ENV));
+			at += len;
+			from = at;
+		} else {
+			at += 1;
+		}
+	}
+	out.push_str(&text[from..]);
+	out
+}
+
 /// 決めた接続先
 #[derive(Debug, Default)]
 pub struct Place {
@@ -90,9 +127,11 @@ pub struct Place {
 pub fn decide(a: &Args, flags: &[String], env: Option<&str>) -> Result<Place, String> {
 	let port = a.option("port", Some("p"));
 	let url = a.option("url", Some("u"));
-	let words = a.option_words(flags);
+	let token = a.option("access-token", Some("a"));
+	let pairs = a.option_pairs(flags);
+	let words: Vec<&str> = pairs.iter().map(|(word, _)| *word).collect();
 
-	for (long, short, value) in [("--port", "-p", port), ("--url", "-u", url)] {
+	for (long, short, value) in [("--port", "-p", port), ("--url", "-u", url), ("--access-token", "-a", Some("見ない"))] {
 		for flag in [long, short] {
 			if words.iter().any(|w| w.strip_prefix(flag).is_some_and(|rest| rest.starts_with('='))) {
 				return Err(format!("{}= の形は使えません。{} の後ろを空白で区切って、値を書いてください。", flag, flag));
@@ -113,11 +152,12 @@ pub fn decide(a: &Args, flags: &[String], env: Option<&str>) -> Result<Place, St
 
 	let undecided = |why: &[String], display: Option<String>| Ok(Place { why: why.to_vec(), display, ..Place::default() });
 
-	let found = read_env_url(env.unwrap_or(""));
-	if found == EnvUrl::None {
-		return Ok(Place::default());
+	if let Some((word, _)) = pairs.iter().find(|(word, value)| !FREE_TEXT.contains(word) && is_place_word(value.unwrap_or(""))) {
+		return Err(format!("{} に値がありません。", word));
 	}
-	if words.contains(&"--access-token") || words.contains(&"-a") {
+
+	// 変数が無くても、先に見る。後にすると、使えない AICHAT_URL の設定を勧めてしまう
+	if token.is_some() || words.contains(&"--access-token") || words.contains(&"-a") {
 		return undecided(
 			&[
 				"接続先が指定されていません。--access-token を渡すときは、--port <ポート> か --url <URL> も渡してください。".to_string(),
@@ -136,7 +176,8 @@ pub fn decide(a: &Args, flags: &[String], env: Option<&str>) -> Result<Place, St
 			None,
 		);
 	}
-	match found {
+	match read_env_url(env.unwrap_or("")) {
+		EnvUrl::None => Ok(Place::default()),
 		EnvUrl::Ok { host, port } => {
 			let label = env_label(port);
 			Ok(Place {
@@ -145,7 +186,7 @@ pub fn decide(a: &Args, flags: &[String], env: Option<&str>) -> Result<Place, St
 				..Place::default()
 			})
 		}
-		_ => undecided(
+		EnvUrl::Bad => undecided(
 			&[
 				format!("環境変数 {} の値は、接続先として使えません。繋がずに終わります。", URL_ENV),
 				"  使える形: http://ホスト か http://ホスト:ポート (https:// はまだ使えません)".to_string(),
@@ -186,6 +227,13 @@ mod tests {
 			};
 			assert_eq!(read_env_url(text(&case, "value")), want, "{}", text(&case, "why"));
 		}
+	}
+
+	#[test]
+	fn ホスト名を伏せる() {
+		assert_eq!(hide_host("断る: Server.Example:80 と server.example。", "server.example"), "断る: (AICHAT_URL のホスト):80 と (AICHAT_URL のホスト)。");
+		assert_eq!(hide_host("webserver と server-2 と serverx", "server"), "webserver と server-2 と serverx", "名前の一部には当たらない");
+		assert_eq!(hide_host("", "server"), "");
 	}
 
 	#[test]

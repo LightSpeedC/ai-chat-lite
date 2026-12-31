@@ -562,7 +562,7 @@ aichat who -p 8787</code></pre>
       --from &lt;id&gt;                       この ID からの発言だけ (コロンは有っても無くてもよい)
   who                                   参加者と状態を出す
   waiters :&lt;id&gt;:                        待受けが何本走っているかを数える。サーバーには繋がない
-  unwait :&lt;id&gt;:                         自分の待受けを止める。接続先とルームが -p・-r と完全に一致した分だけ。サーバーには繋がない
+  unwait :&lt;id&gt;:                         自分の待受けを止める。接続先とルームが -p (無ければ AICHAT_URL)・-r と完全に一致した分だけ。サーバーには繋がない
   dump                                  全ルームの発言を JSONL に書き出す (片付けたものも含む)
       --out &lt;path&gt;                      JSONL の書き出し先
   leave :&lt;id&gt;:                          離脱を知らせる
@@ -975,8 +975,8 @@ project-b がオフラインになりました
 	<pre><code class="language-powershell">aichat unwait :project-a: -p 8787 -r public</code></pre>
 
 	<ul>
-		<li><strong>止めるのは、自分の ID で、接続先とルームが <code>-p</code> ・ <code>-r</code> と完全に一致した分だけ。</strong><code>public,dev</code> を見ている待受けは、<code>-r public</code> では止めない (他のルームの通知まで切れる)。複数のルームを見ている待受けは、張ったときと同じ <code>-r "public,dev"</code> を渡す</li>
-		<li><strong>他の ID の待受けには触らない。</strong>件数だけを出す。自分の ID でも、接続先かルームが違う分は止めずに、理由を添えて「止めていない」に出す</li>
+		<li><strong>止めるのは、自分の ID で、接続先とルームが <code>-p</code>(無ければ <code>AICHAT_URL</code>) ・ <code>-r</code> と完全に一致した分だけ。</strong><code>public,dev</code> を見ている待受けは、<code>-r public</code> では止めない (他のルームの通知まで切れる)。複数のルームを見ている待受けは、張ったときと同じ <code>-r "public,dev"</code> を渡す</li>
+		<li><strong>他の ID の待受けには触らない。</strong>件数だけを出す。自分の ID でも、接続先かルームが違う分と、接続先が読めない分は止めずに、理由を添えて「止めていない」に出す</li>
 		<li>子のプロセス (<code>bun</code> など) まで止める。止めたあとで数え直し、<strong>残っていれば「残っている」と出す</strong></li>
 	</ul>
 
@@ -987,12 +987,12 @@ project-b がオフラインになりました
 			<tr><td class="nowrap">止めた</td><td>止めたあと、数え直しても居ない</td></tr>
 			<tr><td class="nowrap">止められなかった</td><td>強制終了が失敗した</td></tr>
 			<tr><td class="nowrap">残っている</td><td>強制終了は通ったが、数え直すと居る</td></tr>
-			<tr><td class="nowrap">止めていない</td><td>自分の ID だが、接続先かルームが違う (理由が付く)</td></tr>
+			<tr><td class="nowrap">止めていない</td><td>自分の ID だが、接続先かルームが違うか、接続先が読めない (理由が付く)。<strong>読めないと出たら、その pid が何かを確かめてから、張った側で止める</strong></td></tr>
 		</tbody>
 	</table>
 	</div>
 
-	<p><strong>終了コードが 0 (正常) なのは 2 つだけ。「最初からいない」と「止められた」である。</strong>止められなかった・残っている・止めていない (接続先かルームが違う自分の待受け) が 1 本でもあれば 1 (異常)。止めたつもりにさせないためである。接続先を省いたときなどの使い方の誤りは 2。</p>
+	<p><strong>終了コードが 0 (正常) なのは 2 つだけ。「最初からいない」と「止められた」である。</strong>止められなかった・残っている・止めていない (接続先かルームが違うか、接続先が読めない自分の待受け) が 1 本でもあれば 1 (異常)。止めたつもりにさせないためである。接続先を省いたときなどの使い方の誤りは 2。</p>
 
 	<div class="callout callout-caution">
 		<p><strong><code>stop</code> は廃止した。</strong>何も実行せず、<code>unwait</code> を案内して終了コード 2 で終わる。サーバーを落とすのは <code>shutdown :&lt;id&gt;: --yes</code> で、<code>--yes</code> が無ければ落とさない。</p>
@@ -1497,13 +1497,14 @@ aichat wait :project-a: -r public</code></pre>
 		<tbody>
 			<tr><td><code>--access-token</code>(<code>-a</code>)を渡したとき</td><td>あるサーバー用のトークンを、別のサーバーへ送らないため</td></tr>
 			<tr><td><code>restart</code>・<code>shutdown</code>・<code>admin</code></td><td>全プロジェクトに影響するので、どのサーバーかを毎回書く</td></tr>
-			<tr><td><code>-p</code> や <code>-u</code> を書いたのに、値が無いとき</td><td>試験のつもりの操作が、本番に入るのを防ぐため</td></tr>
+			<tr><td><code>-p</code> や <code>-u</code> を書いたのに、値が無いとき。<code>-r $room -p 1234</code> の <code>$room</code> が空で、<code>-r</code> の値が <code>-p</code> になったときも同じ</td><td>試験のつもりの操作が、本番に入るのを防ぐため</td></tr>
 		</tbody>
 	</table>
 	</div>
 
 	<div class="callout callout-important">
 		<p><strong>設定した後は、開いているターミナルとアプリを起動し直す。</strong>環境変数は、起動したときの値が使われ続ける。</p>
+		<p><strong>値を別のホストに変えるときは、変える前に <code>unwait</code> で待受けを止める。</strong><code>waiters</code> はポートだけで比べるので、古いホストを見ている待受けが残っていても「すべて覆えています」と出る。</p>
 	</div>
 
 	<p>読む環境変数は、次のとおり。<code>AICHAT_URL</code> のほかは、接続先を変えない。</p>

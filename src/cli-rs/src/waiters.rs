@@ -347,7 +347,8 @@ pub fn target_of(cmd: &str, default_room: &str, env: &ProcessEnv) -> Target {
 	}
 
 	let value = match env {
-		ProcessEnv::Unset => return Target { label: "(未指定)".to_string(), rooms, port: None, unknown: false },
+		// どちらも無い待受けは、すぐ終了コード 2 で止まる。走っているなら、読んだ値のほうが実際とずれている
+		ProcessEnv::Unset => return Target { label: "(未指定)".to_string(), rooms, port: None, unknown: true },
 		ProcessEnv::Value(v) => read_env_url(v),
 		ProcessEnv::Unknown => EnvUrl::Bad,
 	};
@@ -837,11 +838,11 @@ mod tests {
 	}
 
 	#[test]
-	fn 接続先が無ければ未指定と出す() {
+	fn 接続先が無ければ未指定と出し不明とする() {
 		let t = target_of("aichat wait :me:", "public", &ProcessEnv::Unset);
 		assert_eq!(t.label, "(未指定)");
 		assert_eq!(t.port, None, "何とも一致しない");
-		assert!(!t.unknown);
+		assert!(t.unknown, "走っているのに接続先が無いのは、読み方がずれている");
 		assert_eq!(t.rooms, strs(&["public"]), "ルームは既定になる");
 	}
 

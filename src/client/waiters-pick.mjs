@@ -112,7 +112,8 @@ export function targetOf(cmd, defaultRoom, envUrl) {
 		return { target, rooms, port: portOfUrl(url), unknown: false };
 	}
 
-	if (envUrl === null) return { target: '(未指定)', rooms, port: null, unknown: false };
+	// どちらも無い待受けは、すぐ終了コード 2 で止まる。走っているなら、読んだ値のほうが実際とずれている
+	if (envUrl === null) return { target: '(未指定)', rooms, port: null, unknown: true };
 	const found = readEnvUrl(envUrl);
 	if (found.kind === 'ok') return { target: envLabel(found.port), rooms, port: found.port, unknown: false };
 	return { target: `(${URL_ENV}、読めない)`, rooms, port: null, unknown: true };

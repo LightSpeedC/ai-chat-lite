@@ -78,9 +78,10 @@ describe('待受けの接続先の読み分け', () => {
 		assert.deepEqual([t.port, t.target, t.unknown], [8787, ':8787 (AICHAT_URL)', false]);
 	});
 
-	test('変数が無いと分かったら (未指定)。何とも一致しない', () => {
+	test('引数も変数も無いのに走っていれば不明。何とも一致しない (指摘 208)', () => {
+		// 接続先が無ければすぐ止まるので、走り続けることは無い。読み方の側がずれている
 		const t = targetOf(CMD, 'public', null);
-		assert.deepEqual([t.port, t.target, t.unknown], [null, '(未指定)', false]);
+		assert.deepEqual([t.port, t.target, t.unknown], [null, '(未指定)', true]);
 	});
 
 	test('環境変数を読めなければ不明。何とも一致しない', () => {
@@ -285,6 +286,14 @@ for (const v of VERSIONS) {
 			['say', ':test-url:', '本文', '--port=1234'],
 			['say', ':test-url:', '本文', '--url=http://x:1'],
 			['say', ':test-url:', '本文', '-p=1234'],
+			// 渡した変数が空で、値が引数ごと消えた形 (指摘 206)
+			['say', ':test-url:', '本文', '-r', '-p'],
+			['say', ':test-url:', '本文', '-r', '--port=1234'],
+			['say', ':test-url:', '本文', '--to', '--url'],
+			['say', ':test-url:', '本文', '-r', '-a'],
+			['say', ':test-url:', '本文', '-r', '-a', 'dummy'],
+			['say', ':test-url:', '本文', '-a=dummy'],
+			['say', ':test-url:', '本文', '--access-token=dummy'],
 		]) {
 			test(`${args.slice(3).map((a) => JSON.stringify(a)).join(' ')} は終了コード 2 で、届かない`, async () => {
 				const r = await go(args);
@@ -294,9 +303,43 @@ for (const v of VERSIONS) {
 		}
 
 		test('ほかのオプションの値に入った --port= は、接続先の誤りと読まない', async () => {
-			const r = await go(['recent', '--find', '--port=1234']);
-			assert.equal(r.code, 0, r.all);
+			for (const word of ['--port=1234', '-p', '-a']) {
+				const r = await go(['recent', '--find', word]);
+				assert.equal(r.code, 0, r.all);
+			}
 		});
+
+		test('サーバーが断った文に AICHAT_URL のホスト名があっても、画面に出さない (指摘 207)', async () => {
+			// 本物のサーバーは、許していない Host を 403 の文に入れて返す
+			const refuse = createServer((req, res) => {
+				res.statusCode = 403;
+				res.setHeader('Content-Type', 'application/json');
+				res.end(JSON.stringify({ error: `この Host では受け付けません: LocalHost:${refusePort} (足せます)`, detail: 'localhost。' }));
+			});
+			await new Promise((done) => refuse.listen(0, 'localhost', () => done(null)));
+			const refusePort = /** @type {import('node:net').AddressInfo} */ (refuse.address()).port;
+			try {
+				const r = await go(['who'], { AICHAT_URL: `http://localhost:${refusePort}` });
+				assert.equal(r.code, 1, r.all);
+				assert.match(r.stderr, new RegExp(`受け付けません: \\(AICHAT_URL のホスト\\):${refusePort} \\(足せます\\)`));
+				assert.doesNotMatch(r.all, /localhost/i);
+
+				// 引数で渡したときは、書いた本人が知っている値なので、そのまま出す
+				const p = await go(['who', '-u', `http://localhost:${refusePort}`]);
+				assert.match(p.stderr, /受け付けません: LocalHost:/);
+			} finally {
+				refuse.close();
+			}
+		});
+
+		for (const args of [['restart', ':test-url:', '--yes'], ['admin', 'token', 'list'], ['who', '-a', 'dummy']]) {
+			test(`${args.join(' ')} は、変数が無いときも、AICHAT_URL を設定すればよいとは言わない (指摘 209)`, async () => {
+				const r = await go(args, {});
+				assert.equal(r.code, 2, r.all);
+				assert.match(r.stderr, /環境変数 AICHAT_URL は使いません/);
+				assert.doesNotMatch(r.stderr, /設定しておけば/);
+			});
+		}
 
 		test('待受けが無いときの見本に、接続先を書かない', async () => {
 			const r = await go(['waiters', `:test-url-none-${process.pid}:`, '-r', 'public']);
@@ -363,6 +406,11 @@ describe('node 版と Rust 版の出力が同じ', { skip: VERSIONS[1].ready ? f
 		[['who', '-p'], {}],
 		[['who', '-u', ''], {}],
 		[['who', '--port=1'], {}],
+		[['who', '-a=x'], {}],
+		[['who', '-r', '-p'], { AICHAT_URL: 'http://server.example:8787' }],
+		[['who', '-r', '-a', 'x'], { AICHAT_URL: 'http://server.example:8787' }],
+		[['who', '-a', 'x'], {}],
+		[['restart', ':me:'], {}],
 		[['say'], { AICHAT_URL: 'https://server.example' }],
 		[['restart', ':me:'], { AICHAT_URL: 'http://server.example:8787' }],
 		[['admin', 'token', 'list'], { AICHAT_URL: 'http://server.example:8787' }],
@@ -388,7 +436,8 @@ describe('試験と道具が、本番の AICHAT_URL を拾わない', () => {
 			.filter((f) => f.endsWith('.test.mjs'))
 			.filter((f) => {
 				const src = readFileSync(join(dir, f), 'utf8');
-				return /chat\.mjs|aichat-rs/.test(src) && !/import '\.\/helpers\/no-proxy-env\.mjs'/.test(src);
+				// 部品や ps1 を通して起こすものも含める (指摘 214)
+				return /chat\.mjs|aichat-rs|aichat\.exe|aichat-bun|aichat-node|restore\.ps1|proxy-relay/.test(src) && !/import '\.\/helpers\/no-proxy-env\.mjs'/.test(src);
 			});
 		assert.deepEqual(missing, [], `no-proxy-env.mjs を読んでいない: ${missing.join(' ')}`);
 	});

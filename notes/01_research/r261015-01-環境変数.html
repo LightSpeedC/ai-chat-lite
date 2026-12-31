@@ -473,8 +473,8 @@ a.doclink {
 	<table>
 		<thead><tr><th class="nowrap">読む側</th><th>本番</th><th>試験</th></tr></thead>
 		<tbody>
-			<tr><td class="nowrap">クライアント (node 版 <code>src/client/</code>)</td><td><code>http_proxy</code> ・ <code>no_proxy</code>(VM などの環境が渡す。無い PC では効かない)</td><td><code>AICHAT_ADMIN_TOKEN</code> ・ <code>AICHAT_DATA</code> ・ <code>AICHAT_PORT</code><br><code>http_proxy</code> ・ <code>no_proxy</code></td></tr>
-			<tr><td class="nowrap">クライアント (Rust 版 <code>src/cli-rs/</code>)</td><td>node 版と同じ</td><td><code>AICHAT_ADMIN_TOKEN</code><br><code>http_proxy</code> ・ <code>no_proxy</code></td></tr>
+			<tr><td class="nowrap">クライアント (node 版 <code>src/client/</code>)</td><td><code>http_proxy</code> ・ <code>no_proxy</code>(VM などの環境が渡す。無い PC では効かない)</td><td><code>AICHAT_ADMIN_TOKEN</code> ・ <code>AICHAT_DATA</code> ・ <code>AICHAT_PORT</code> ・ <code>AICHAT_URL</code><br><code>http_proxy</code> ・ <code>no_proxy</code></td></tr>
+			<tr><td class="nowrap">クライアント (Rust 版 <code>src/cli-rs/</code>)</td><td>node 版と同じ</td><td><code>AICHAT_ADMIN_TOKEN</code> ・ <code>AICHAT_URL</code><br><code>http_proxy</code> ・ <code>no_proxy</code></td></tr>
 			<tr><td class="nowrap">ブラウザ画面 (<code>src/web/</code>)</td><td><span class="badge b-none">なし</span></td><td><span class="badge b-none">なし</span></td></tr>
 			<tr><td class="nowrap">サーバ (<code>src/server/</code>)</td><td><code>AICHAT_PORT</code>(中身は既定と同じ 8787)<br><code>AICHAT_MANAGED</code></td><td><code>AICHAT_ALLOWED_HOSTS</code> ・ <code>AICHAT_DATA</code> ・ <code>AICHAT_PORT</code><br><code>AICHAT_NO_EXIT</code> ・ <code>AICHAT_LEAVE_GRACE_MS</code></td></tr>
 			<tr><td class="nowrap">運用の道具 (<code>tools/80_ops/</code>)</td><td><code>USERPROFILE</code>(OS が渡す)</td><td><code>AICHAT_DATA</code> ・ <code>AICHAT_PORT</code><br><code>MASK_LOG_TEST_CALL_LOG</code>(テストの偽物が読む)</td></tr>

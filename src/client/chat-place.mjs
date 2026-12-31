@@ -9,6 +9,8 @@
  *   - --access-token がある (101-A)。あるサーバー用のトークンを、別のサーバーへ送らない
  *   - restart・shutdown・admin (102-A)。全プロジェクトに影響するので、どのサーバーかを毎回書く
  *   - --port・--url を書いたのに、値が取れない。書いたつもりが本番へ流れる
+ *   - ほかのオプションの値が、接続先やトークンのオプションになっている (-r $room -p 1234 の
+ *     $room が空で、引数ごと消えた形)。書いたつもりの -p や -a を見落とす
  *
  * 環境変数の値はホスト名を含む。引数に書いていない値が会話の記録に残らないよう、
  * 画面にはポートだけを出す。
@@ -25,6 +27,12 @@ export const NEEDS_ARG = ['restart', 'shutdown', 'admin'];
 
 /** 接続先のオプション。長い形と短い形 */
 const PLACE_OPTIONS = [['port', 'p'], ['url', 'u']];
+
+/** 値を好きに書けるオプション。`--find -p` は、-p という語を探しているだけである */
+const FREE_TEXT = ['--find', '--description'];
+
+/** 接続先かアクセストークンのオプションに見える語 */
+const PLACE_WORD = /^(--(port|url|access-token)|-[pua])(=|$)/;
 
 /**
  * AICHAT_URL の値を読む。使える形は http://ホスト と http://ホスト:ポート だけ。
@@ -64,6 +72,19 @@ export function portOfUrl(url) {
 export const envLabel = (port) => `:${port} (${URL_ENV})`;
 
 /**
+ * サーバーが返した文から、AICHAT_URL のホスト名を伏せる。
+ *
+ * サーバーは、許していない Host を断るとき、その値を文に入れて返す。
+ *
+ * @param {string} text
+ * @param {string} host
+ */
+export function hideHost(text, host) {
+	const name = host.replaceAll('.', '\\.');
+	return text.replace(new RegExp(`(?<![A-Za-z0-9_-])${name}(?![A-Za-z0-9_-])`, 'gi'), `(${URL_ENV} のホスト)`);
+}
+
+/**
  * @typedef {object} Place
  * @property {string | null} base 繋ぐ先。決まらなければ null
  * @property {string | null} display 画面に出す形
@@ -81,18 +102,20 @@ export const envLabel = (port) => `:${port} (${URL_ENV})`;
  * @param {object} given
  * @param {string | null} given.port
  * @param {string | null} given.url
- * @param {boolean} given.hasToken --access-token が書かれているか
- * @param {string[]} given.optionWords オプションの位置にある語 (値は含まない)
+ * @param {string | null} given.token --access-token の値
+ * @param {[string, string | undefined][]} given.optionPairs オプションの位置にある語と、その値
  * @param {string | undefined} given.command
  * @param {string | undefined} given.env AICHAT_URL の値
  * @returns {{error: string} | {place: Place}}
  */
-export function decidePlace({ port, url, hasToken, optionWords, command, env }) {
-	for (const [long, short] of PLACE_OPTIONS) {
+export function decidePlace({ port, url, token, optionPairs, command, env }) {
+	const optionWords = optionPairs.map(([word]) => word);
+	for (const [long, short] of [...PLACE_OPTIONS, ['access-token', 'a']]) {
 		for (const flag of [`--${long}`, `-${short}`]) {
 			if (optionWords.some((w) => w.startsWith(`${flag}=`))) {
 				return { error: `${flag}= の形は使えません。${flag} の後ろを空白で区切って、値を書いてください。` };
 			}
+			if (long === 'access-token') continue;
 			const value = long === 'port' ? port : url;
 			if (optionWords.includes(flag) && (value ?? '') === '') return { error: `${flag} に値がありません。` };
 		}
@@ -112,9 +135,11 @@ export function decidePlace({ port, url, hasToken, optionWords, command, env }) 
 	/** @type {(why: string[] | null, display?: string | null) => {place: Place}} */
 	const undecided = (why, display = null) => ({ place: { base: null, display, port: null, where: '', fromEnv: false, why } });
 
-	const found = readEnvUrl(env);
-	if (found.kind === 'none') return undecided(null);
-	if (hasToken) {
+	const swallowed = optionPairs.find(([word, value]) => !FREE_TEXT.includes(word) && PLACE_WORD.test(value ?? ''));
+	if (swallowed) return { error: `${swallowed[0]} に値がありません。` };
+
+	// 変数が無くても、先に見る。後にすると、使えない AICHAT_URL の設定を勧めてしまう
+	if (token !== null || optionWords.includes('--access-token') || optionWords.includes('-a')) {
 		return undecided([
 			'接続先が指定されていません。--access-token を渡すときは、--port <ポート> か --url <URL> も渡してください。',
 			`  環境変数 ${URL_ENV} は使いません。あるサーバー用のトークンを、別のサーバーへ送らないためです。`,
@@ -126,6 +151,9 @@ export function decidePlace({ port, url, hasToken, optionWords, command, env }) 
 			`  環境変数 ${URL_ENV} は使いません。全プロジェクトに影響する操作なので、どのサーバーかを毎回書きます。`,
 		]);
 	}
+
+	const found = readEnvUrl(env);
+	if (found.kind === 'none') return undecided(null);
 	if (found.kind === 'bad') {
 		return undecided(
 			[

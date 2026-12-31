@@ -89,17 +89,19 @@ impl Args {
 		out
 	}
 
-	/// オプションの位置にある語。ほかのオプションの値になっている語は含まない。
-	/// `flags` は `positionals` と同じ
-	pub fn option_words(&self, flags: &[String]) -> Vec<&str> {
+	/// オプションの位置にある語と、その値。ほかのオプションの値になっている語は、語としては
+	/// 数えない。`flags` は `positionals` と同じ
+	pub fn option_pairs(&self, flags: &[String]) -> Vec<(&str, Option<&str>)> {
 		let mut out = Vec::new();
 		let mut i = 0;
 		while i < self.rest.len() {
 			let word = &self.rest[i];
 			if word.starts_with('-') {
-				out.push(word.as_str());
-				if !flags.iter().any(|f| f == word) {
+				if flags.iter().any(|f| f == word) {
+					out.push((word.as_str(), None));
+				} else {
 					i += 1;
+					out.push((word.as_str(), self.rest.get(i).map(|s| s.as_str())));
 				}
 			}
 			i += 1;
