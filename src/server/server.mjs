@@ -43,8 +43,29 @@ import {
  * 一覧が増えない。専用の名前 (server 等)にすると、接続を持たない参加者が
  * 常にオフラインとして一覧に残り続ける。
  */
-const SERVER_ID = 'ai-chat-lite';
+export const SERVER_ID = 'ai-chat-lite';
 
+/**
+ * 控えの見張り (backup-alert.mjs)。見張っていなければ null (i261227-02)。
+ *
+ * ここから読み込まず、main.mjs に渡してもらう。見張りが読めなくても、サーバは動く。
+ */
+let backupWatch = null;
+
+export function setBackupWatch(watch) {
+	backupWatch = watch;
+}
+
+/**
+ * 画面が「控えが古い」の dialog を出した。その日の分がまだなら、見張りが public へ出す。
+ *
+ * 何度呼ばれても 1 日 1 回なので、相手を確かめない。応答を先に返し、画面を待たせない。
+ */
+async function handleBackupAlertShown(req, res) {
+	await readJsonBody(req);
+	sendJson(res, 200, { watching: backupWatch !== null });
+	setImmediate(() => backupWatch?.noteShown());
+}
 
 /**
  * 返信先を msg_seq にして返す。渡されなければ null。
@@ -761,6 +782,9 @@ function handleEvents(req, res, url) {
 	}
 	// 版を先に伝える。前と違えばブラウザ側が読み直す
 	client.send('version', { version: VERSION, started_at: STARTED_AT, env: ENV_NAME });
+	// 控えの状態。前の状態を画面が覚えているので、古くないときも送る
+	const backup = backupWatch?.state();
+	if (backup) client.send('backup', backup);
 	client.send('presence', listPresence());
 	broadcastPresence();
 
@@ -825,6 +849,7 @@ export async function handleRequest(req, res) {
 			if (path === '/api/say') return await handleSay(req, res);
 			if (path === '/api/ack') return await handleAck(req, res);
 			if (path === '/api/leave') return await handleLeave(req, res);
+			if (path === '/api/backup-alert-shown') return await handleBackupAlertShown(req, res);
 			// 落とす。うっかり叩かないよう /api/admin/ に分け、GET では受けない
 			if (path === '/api/admin/exit') return await handleExit(req, res, url);
 			if (path === '/api/admin/tokens') return await handleAdminTokens(req, res);
@@ -950,6 +975,7 @@ export function stopServers(servers) {
 		clearInterval(walTimer);
 		walTimer = null;
 	}
+	backupWatch?.stop();
 	releaseAll();
 	return closeListening(servers);
 }

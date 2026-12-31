@@ -28,6 +28,9 @@
 	</div>
 </header>
 
+<!-- 控えが古い間だけ出す。閉じるボタンは置かない。下の #banner は接続の知らせで、別に使う -->
+<div class="backup-band" id="backup-band" role="status" hidden></div>
+
 <div class="layout">
 
 	<aside class="connectors">
@@ -129,6 +132,18 @@
 			<!-- required な入力があるので、formnovalidate が無いと「やめる」で閉じない -->
 			<button value="cancel" formnovalidate>やめる</button>
 			<button value="ok">決定</button>
+		</menu>
+	</form>
+</dialog>
+
+<!-- 最初の focus は見出しに置く。ボタンに置くと、打っていた Enter で読まずに閉じる -->
+<dialog id="backup-dialog" aria-labelledby="backup-title">
+	<form method="dialog">
+		<h2 id="backup-title" tabindex="-1" autofocus>⚠️ DB の控えが止まっています</h2>
+		<p id="backup-text">—</p>
+		<p>PC からログオフしている間は、控えは取れません。閉じると、今日はもう出しません (画面の上の帯は残ります)。</p>
+		<menu>
+			<button value="close">閉じる</button>
 		</menu>
 	</form>
 </dialog>
