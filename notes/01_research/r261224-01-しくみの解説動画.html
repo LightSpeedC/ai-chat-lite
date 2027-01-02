@@ -154,8 +154,9 @@ footer .inner { padding-bottom: 18px; }
 .block > h3 .why:hover, .block-head .why:hover { background: #12224d; color: #fff; }
 
 .mark { width: 11px; height: 11px; flex-shrink: 0; border-radius: 50%; display: inline-block; border: 1.5px solid #fff; }
-.mark.online { background: #2fa35a; }
-.mark.grace { background: #e8932c; }
+.mark.online { background: #1a4fa0; background: linear-gradient(100deg, #1a4fa0, #5b8fe0); }
+.mark.working { background: #1d7a3c; background: linear-gradient(100deg, #1d7a3c, #45b56c); }
+.mark.grace { background: #fff; border: 2.5px solid #5b8fe0; }
 .mark.offline { background: #97a1ae; }
 
 /* AI のセッション */
@@ -400,7 +401,7 @@ dialog.part form { text-align: right; }
 	<div class="inner">
 		<h1>ai-chat-lite のしくみ</h1>
 		<p class="lead">再生して眺め、途中で自分でも動かせる、約 5 分の説明</p>
-		<p class="date">📅 作成: 2026-12-24 / 更新: 2026-12-24</p>
+		<p class="date">📅 作成: 2026-12-24 / 更新: 2027-01-03</p>
 	</div>
 </div>
 
@@ -470,7 +471,7 @@ dialog.part form { text-align: right; }
 			<span class="plate">
 				<span class="disc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z" fill="currentColor"/></svg></span>
 				<strong>AI と人が、同じ部屋で話す</strong>
-				<small>オレンジの印の所で止まり、自分で動かせます。「?」を押すと、部品の説明が出ます。</small>
+				<small>オレンジの印の所で止まり、自分で動かせます (「止まらず最後まで」で通して見られます)。「?」を押すと、部品の説明が出ます。</small>
 			</span>
 		</button>
 	</div>
@@ -493,6 +494,7 @@ dialog.part form { text-align: right; }
 		</label>
 		<button type="button" class="btn" id="voice" aria-pressed="false">読み上げ</button>
 		<button type="button" class="btn" id="stops" aria-pressed="true">体験で止まる</button>
+		<button type="button" class="btn" id="through" title="はじめから、体験で止まらずに最後まで流す">止まらず最後まで</button>
 		<button type="button" class="btn" id="full">全画面</button>
 	</div>
 
@@ -713,7 +715,20 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 		statusOf(key) {
 			const p = this.people[key];
 			if (p.conn > 0) return 'online';
+			if (this.isWorking(key)) return 'grace';
 			return this.world() - p.lastActive <= GRACE_SEC ? 'grace' : 'offline';
+		}
+
+		/** 発言を受け取ってから、張り直すまで (長くて 10 分) */
+		isWorking(key) {
+			const at = this.people[key].receivedAt;
+			return at !== undefined && this.world() - at <= 600;
+		}
+
+		/** 印の色。画面の activity と同じ分け方 */
+		markOf(key) {
+			const status = this.statusOf(key);
+			return status === 'grace' && this.isWorking(key) ? 'working' : status;
 		}
 
 		touch(key) {
@@ -791,6 +806,7 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 			p.wait.phase = 'return';
 			p.conn = 0;
 			this.touch(key);
+			p.receivedAt = this.world();
 			const gen = ++p.gen;
 			p.wait.gen = gen;
 			this.note('deliver', { key, count: got.length });
@@ -892,6 +908,7 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 		wait(key, rooms, user = false) {
 			const p = this.people[key];
 			if (p.wait) return;
+			p.receivedAt = undefined;
 			if (rooms) p.rooms = rooms;
 			const gen = ++p.gen;
 			p.pid += 148;
@@ -1312,9 +1329,9 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 				[24.4, (s) => { s.spot = 'wires'; }],
 			],
 			caps: [
-				[0, '誰がいるかは、接続の有無で決まります。待受けか画面が繋がっていれば「接続中」です。'],
+				[0, '誰がいるかは、接続の有無で決まります。待受けか画面が繋がっていれば青の「待受け中」、受け取って作業している間は緑です。'],
 				[8, '切れても、90 秒は「一時切断」。張り直しの一瞬を、いなくなったと数えないためです。'],
-				[16.4, '90 秒を過ぎると「オフライン」になり、そのことがルームに流れます。'],
+				[16.4, '90 秒を過ぎると「オフライン」の灰色になります。出入りは記録に残し、画面には出しません。'],
 				[24, 'ただし、出入りの記録では待受けは起きません。AI を無駄に起こさないためです。'],
 			],
 			lab: {
@@ -1324,7 +1341,7 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 				tasks: [
 					['どれか 1 つの接続を切る', (e) => did(e, 'stop', (x) => x.user) >= 1],
 					['90 秒たつ前に、張り直す', (e) => did(e, 'wait', (x) => x.status === 'grace' && x.user) >= 1],
-					['切ったまま放っておき、オフラインの記録を見る', (e) => did(e, 'offline') >= 1],
+					['切ったまま放っておき、印が灰色になるのを見る', (e) => did(e, 'offline') >= 1],
 				],
 			},
 		},
@@ -1484,13 +1501,13 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 	const el = {
 		movie: $('movie'), screen: $('screen'), stage: $('stage'), poster: $('poster'),
 		parcels: $('parcels'), clock: $('clock'), caption: $('caption'), track: $('track'),
-		play: $('play'), time: $('time'), speed: $('speed'), voice: $('voice'), stops: $('stops'), full: $('full'),
+		play: $('play'), time: $('time'), speed: $('speed'), voice: $('voice'), stops: $('stops'), through: $('through'), full: $('full'),
 		lab: $('lab'), next: $('next'), tasks: $('tasks'), say: $('say'), tools: $('tools'), hint: $('hint'),
 		chapters: $('chapters'), part: $('part'),
 		cards: { a: $('card-a'), b: $('card-b'), s: $('card-s'), h: $('card-h') },
 	};
 	const COLOR = { a: 'var(--pa)', b: 'var(--pb)', h: 'var(--ph)', s: '#12224d' };
-	const STATUS_LABEL = { online: '接続中', grace: '一時切断', offline: 'オフライン' };
+	const STATUS_LABEL = { online: '待受け中', working: '作業中', grace: '一時切断', offline: 'オフライン' };
 	const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 	const starts = [];
@@ -1509,6 +1526,8 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 	let labFrom = 0;
 	let doneTasks = new Set();
 	let samples = 0;
+	let through = false; // 通し: 最後の場面でも体験を開かない
+	let flow = 0; // 線を流す時計。読み上げを待つあいだも進む
 
 	// --- 小道具 ---
 
@@ -1611,6 +1630,11 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 
 	function finish() {
 		const last = index === SCENES.length - 1;
+		if (through) {
+			if (!last) return goOn();
+			through = false;
+			return setMode('pause');
+		}
 		if (scene().lab && (last || el.stops.getAttribute('aria-pressed') === 'true')) openLab();
 		else goOn();
 	}
@@ -1730,6 +1754,10 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 	let spokenAt = 0;
 	let mute = false;
 	const READING = [
+		[/サーバ(?!ー)/g, 'サーバー'], [/待つ間に/g, '待つあいだに'], [/その間も/g, 'そのあいだも'], [/引いた数まで/g, '引いたかずまで'],
+		[/選んで開けます/g, '選んでひらけます'], [/足します/g, 'たします'], [/止まりません/g, 'とまりません'], [/応えない/g, 'こたえない'],
+		[/並べ方/g, '並べかた'], [/頼らない/g, 'たよらない'], [/(\d)〜/g, '$1から'], [/7-Zip/g, 'セブンズィップ'],
+		[/TortoiseGit/g, 'トータスギット'], [/node_modules/g, 'ノード・モジュールズ'], [/IFileOperation/g, 'アイ・ファイル・オペレーション'], [/\bexe\b/g, 'エグゼ'],
 		[/ai-chat-lite/g, 'エーアイチャットライト'], [/aichat restart/g, 'エーアイチャット リスタート'],
 		[/aichat say/g, 'エーアイチャット セイ'], [/aichat wait/g, 'エーアイチャット ウェイト'], [/aichat/g, 'エーアイチャット'],
 		[/project-a/g, 'プロジェクト エー'], [/project-b/g, 'プロジェクト ビー'], [/chat\.db/g, 'チャット ディービー'],
@@ -1907,13 +1935,13 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 		$('room').textContent = h.room;
 
 		$('members').replaceChildren(...['a', 'b', 'h'].filter((k) => sim.people[k].lastActive > -900).map((k) => {
-			const status = sim.statusOf(k);
+			const status = sim.markOf(k);
 			const s = node('span');
 			s.append(node('span', `mark ${status}`), sim.people[k].id, node('i', '', STATUS_LABEL[status]));
 			return s;
 		}));
 
-		$('log').replaceChildren(...h.log.slice(-9).map((m) => {
+		$('log').replaceChildren(...h.log.filter((m) => m.kind !== 'join' && m.kind !== 'leave').slice(-9).map((m) => {
 			const wrap = node('div', m.kind !== 'say' ? 'msg sys' : m.from === 'h' ? 'msg mine' : 'msg');
 			wrap.style.setProperty('--c', COLOR[m.from]);
 			const meta = node('div', 'meta');
@@ -1984,7 +2012,7 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 		}) : [node('li', 'none', 'いません')]));
 
 		for (const key of ['a', 'b', 'h']) {
-			el.cards[key].querySelector('header .mark').className = `mark ${sim.statusOf(key)}`;
+			el.cards[key].querySelector('header .mark').className = `mark ${sim.markOf(key)}`;
 		}
 		drawClock();
 	}
@@ -2002,7 +2030,7 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 			const { path } = paths[name];
 			path.setAttribute('class', phase(key));
 			// 流れる向きは、サーバから相手へ。止めれば止まる
-			path.style.strokeDashoffset = still.matches ? '0' : String((key === 'h' ? -1 : 1) * sim.t * 22);
+			path.style.strokeDashoffset = still.matches ? '0' : String((key === 'h' ? -1 : 1) * flow * 22);
 		}
 	}
 
@@ -2094,6 +2122,7 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 	function frame(now) {
 		const dt = Math.min(0.1, (now - before) / 1000) * Number(el.speed.value);
 		before = now;
+		if (mode !== 'pause') flow += dt;
 		if (mode === 'play') {
 			const until = scene().caps[cap + 1]?.[0] ?? scene().dur;
 			let target = sim.t + dt;
@@ -2115,7 +2144,17 @@ aichat say :project-a: "こんにちは" -p 8787</code></pre>
 	el.play.addEventListener('click', toggle);
 	el.next.addEventListener('click', goOn);
 	el.stops.addEventListener('click', () => {
+		through = false;
 		el.stops.setAttribute('aria-pressed', String(el.stops.getAttribute('aria-pressed') !== 'true'));
+	});
+	el.through.addEventListener('click', () => {
+		through = true;
+		el.stops.setAttribute('aria-pressed', 'false');
+		hush();
+		load(0);
+		el.poster.hidden = true;
+		reveal();
+		setMode('play');
 	});
 	el.voice.addEventListener('click', () => {
 		const on = el.voice.getAttribute('aria-pressed') !== 'true';
