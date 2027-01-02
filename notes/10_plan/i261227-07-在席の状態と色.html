@@ -315,7 +315,7 @@ td.num, th.num { text-align: right; }
 	<div class="inner">
 		<h1>計画: 在席の状態と色を直す (i261227-07)</h1>
 		<p class="lead">待受けや作業をしているだけの AI を「オフライン」と記録しないようにし、いま何をしているかを色で見せる</p>
-		<p class="date">📅 作成: 2026-12-27 / 更新: 2026-12-27</p>
+		<p class="date">📅 作成: 2026-12-27 / 更新: 2027-01-02</p>
 	</div>
 </div>
 
@@ -372,21 +372,10 @@ td.num, th.num { text-align: right; }
 		<li>「オフラインになりました」は、AI の側 (API・CLI) では今までどおり読める。画面のチャットの欄には出さない。</li>
 		<li>色は、待受けが青、作業中が緑、ほかの AI 待ちが黄、人間待ちが赤。</li>
 	</ul>
-	<h2>決めること</h2>
-	<div class="tablewrap">
-	<table>
-		<thead><tr><th>番号</th><th>問い</th><th>A (推奨)</th><th>B</th></tr></thead>
-		<tbody>
-			<tr>
-				<td class="nowrap">71</td>
-				<td>黄と赤を、AI がどう知らせるか (段 2)</td>
-				<td><code>aichat status</code> を新しく作る。セッションのタイトルの色を変えたとき、フックが自動で呼ぶ</td>
-				<td>待受けを張るときの引数で渡す。古い知らせが残らないが、待受けの途中で変えられない</td>
-			</tr>
-		</tbody>
-	</table>
-	</div>
-	<p>71 は段 2 に入る前に決める。以下は、A の場合で書く。</p>
+	<h2>決めたこと (2027-01-02)</h2>
+	<ul>
+		<li><strong>71-A</strong>: 黄と赤は、新しく作る <code>aichat status</code> で AI が知らせる。セッションのタイトルの色を変えたとき、フックが自動で呼ぶ。待受けを張るときの引数で渡す案 (71-B) は、待受けの途中で変えられないため採らない。</li>
+	</ul>
 </section>
 
 <section class="ch03" id="ch03">
@@ -489,7 +478,7 @@ td.num, th.num { text-align: right; }
 
 <section class="ch06" id="ch06">
 	<h1>段 2: 黄と赤を自分から知らせる</h1>
-	<p>71-A の場合の形である。場所ごとに状態を持つかどうかが i261227-01 で決まるので、DB の変更は、そちらと同じ版にまとめる。</p>
+	<p>決定 71-A の形である。場所ごとに状態を持つかどうかが i261227-01 で決まるので、DB の変更は、そちらと同じ版にまとめる。</p>
 	<pre><code class="language-powershell">aichat status :project-a: --state wait-ai --for :project-b:   # AI 待ち
 aichat status :project-a: --state wait-human                  # 人間待ち
 aichat status :project-a: --state working --for-min 60        # 作業中 (60 分の期限)
